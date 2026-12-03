@@ -49,6 +49,8 @@ from models.curriculum import (
     UploadInstructionsRequest,
 )
 
+from agents.critique import CritiqueAgent, CritiqueReport, critique_once
+import config
 from services.llm_models import SUPPORTED_MODELS, build_client_for_key
 
 # Every route here needs a signed-in instructor (401 without one) while
@@ -982,10 +984,91 @@ def _refresh_overall(material: LabMaterial, approved_by: str | None = None, note
         material.approval_notes = None
 
 
-@router.post("/generate-spec", response_model=LabMaterial)
+class StepResult(LabMaterial):
+    """A lab as returned by a generation step, with what the critique agent did.
+
+    `critique` is part of the response only: it is not stored with the lab.
+    """
+
+    critique: CritiqueReport | None = None
+
+
+def _critique_wanted(requested: bool | None) -> bool:
+    return config.settings.critique_enabled if requested is None else requested
+
+
+def _critique_inputs(material: LabMaterial, **under_review) -> dict:
+    return dict(
+        objectives=material.learning_objectives,
+        difficulty=material.difficulty,
+        duration_min=material.estimated_duration_min,
+        material_weight=material.material_weight,
+        material_content=material.material_content,
+        agent_instructions=material.agent_instructions,
+        **{"spec_markdown": material.spec_markdown, **under_review},
+    )
+
+
+async def _critique_step(llm, material: LabMaterial, step: str) -> CritiqueReport:
+    """Have the critique agent review the freshly written `step`, rewriting it once if asked."""
+    agent = CritiqueAgent(llm)
+    if step == "spec":
+        async def rewrite(draft: str, feedback: str) -> str:
+            return await llm.generate_spec(
+                title=material.title,
+                objectives=material.learning_objectives,
+                difficulty=material.difficulty,
+                duration_min=material.estimated_duration_min,
+                material_content=material.material_content,
+                agent_instructions=material.agent_instructions,
+                material_weight=material.material_weight,
+                feedback=feedback,
+                previous_spec=draft,
+            )
+
+        material.spec_markdown, report = await critique_once(
+            agent, "spec", material.spec_markdown,
+            lambda draft: _critique_inputs(material, spec_markdown=draft), rewrite,
+        )
+    elif step == "quiz":
+        async def rewrite(draft, feedback: str):
+            return await llm.generate_quiz(
+                spec_markdown=material.spec_markdown,
+                objectives=material.learning_objectives,
+                material_content=material.material_content,
+                agent_instructions=material.agent_instructions,
+                feedback=f"{feedback}\n\nThe quiz to revise:\n{_as_json(draft)}",
+            )
+
+        material.quiz, report = await critique_once(
+            agent, "quiz", material.quiz,
+            lambda draft: _critique_inputs(material, quiz=draft), rewrite,
+        )
+    else:
+        async def rewrite(draft, feedback: str):
+            return await llm.generate_rubric(
+                spec_markdown=material.spec_markdown,
+                quiz=material.quiz,
+                feedback=f"{feedback}\n\nThe rubric to revise:\n{_as_json(draft)}",
+            )
+
+        material.rubric, report = await critique_once(
+            agent, "rubric", material.rubric,
+            lambda draft: _critique_inputs(material, quiz=material.quiz, rubric=draft), rewrite,
+        )
+    return report
+
+
+def _as_json(work) -> str:
+    if isinstance(work, list):
+        return json.dumps([item.model_dump() for item in work], indent=2)
+    return json.dumps(work.model_dump(), indent=2)
+
+
+@router.post("/generate-spec", response_model=StepResult)
 async def generate_spec_only(
     req: GenerateRequest, request: Request, user: dict = Depends(current_user),
-) -> LabMaterial:
+) -> StepResult:
     """Start a lab step by step: generate only the spec and wait for the instructor.
 
     Uploaded material and instructions on an existing lab_id are used as context, as in /generate.
@@ -996,7 +1079,8 @@ async def generate_spec_only(
     material_content = existing.material_content if existing else _uploaded_text(request, req.lab_id, req.course_id)
     agent_instructions = existing.agent_instructions if existing else None
 
-    spec = await _llm_for(request).generate_spec(
+    llm = _llm_for(request)
+    spec = await llm.generate_spec(
         title=req.title,
         objectives=req.learning_objectives,
         difficulty=req.difficulty,
@@ -1024,11 +1108,12 @@ async def generate_spec_only(
         generated_at=now,
         last_updated=now,
     )
+    report = await _critique_step(llm, material, "spec") if _critique_wanted(req.critique) else None
     store.put(material)
-    return material
+    return StepResult(**material.model_dump(), critique=report)
 
 
-@router.post("/{lab_id}/steps/{step}/generate", response_model=LabMaterial)
+@router.post("/{lab_id}/steps/{step}/generate", response_model=StepResult)
 async def generate_step(
     lab_id: str,
     step: str,
@@ -1036,10 +1121,11 @@ async def generate_step(
     request: Request,
     course_id: str = CourseId,
     user: dict = Depends(current_user),
-) -> LabMaterial:
+) -> StepResult:
     """Generate or regenerate one step, optionally addressing instructor feedback.
 
-    The quiz needs an approved spec and the rubric needs an approved quiz.
+    The quiz needs an approved spec and the rubric needs an approved quiz. Without
+    instructor feedback, the critique agent reviews the result once before it is returned.
     """
     _check_step(step)
     store = request.app.state.store
@@ -1092,6 +1178,12 @@ async def generate_step(
             feedback=feedback,
         )
 
+    # One reflection only, and never over the top of a change the instructor asked for:
+    # then the instructor is the reviewer.
+    report = None
+    if feedback is None and not (step == "quiz" and body.self_review) and _critique_wanted(body.critique):
+        report = await _critique_step(llm, material, step)
+
     now = datetime.now(timezone.utc)
     setattr(material, f"{step}_status", "needs_changes" if feedback else "pending")
     _reset_after(material, step)
@@ -1109,7 +1201,7 @@ async def generate_step(
         )
     material.last_updated = now
     store.put(material)
-    return material
+    return StepResult(**material.model_dump(), critique=report)
 
 
 @router.post("/{lab_id}/steps/{step}/approve", response_model=LabMaterial)

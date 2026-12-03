@@ -112,6 +112,8 @@ class GenerateRequest(BaseModel):
     estimated_duration_min: int = 90
     instructor_id: str
     material_weight: Literal["strict", "balanced", "expansive"] = "balanced"
+    # Whether the critique agent reviews the spec (/generate-spec only). None = server setting.
+    critique: bool | None = None
 
 
 class ApproveRequest(BaseModel):
@@ -126,6 +128,9 @@ class StepRequest(BaseModel):
     # Quiz step only. Off by default: it costs two more model calls (a review, then a retry if
     # the review finds something), and one self-check is what the pipeline has always done.
     self_review: bool = False
+    # Whether the critique agent reviews what is generated. None = server setting. It never runs
+    # on a change the instructor asked for, and `self_review` replaces it: one reflection only.
+    critique: bool | None = None
 
 
 class RequestChangesRequest(BaseModel):
