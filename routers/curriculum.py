@@ -363,6 +363,11 @@ def _owned_lab(request: Request, user: dict, lab_id: str, course_id: str) -> Lab
     return _get_lab_or_404(request, lab_id, course_id)
 
 
+def _uploaded_text(request: Request, lab_id: str, course_id: str) -> str | None:
+    """Text of the files uploaded for a lab that has not been generated yet."""
+    return request.app.state.file_store.merged_text(lab_id, course_id) or None
+
+
 def _export_material_pdf(material: LabMaterial, kind: str) -> Response:
     if kind == "lab":
         title = f"Lab Spec - {material.title}"
@@ -536,7 +541,7 @@ async def generate(
 
     # Preserve RAG context from a prior upload on the same lab_id
     existing = store.get(req.lab_id, req.course_id)
-    material_content = existing.material_content if existing else None
+    material_content = existing.material_content if existing else _uploaded_text(request, req.lab_id, req.course_id)
     agent_instructions = existing.agent_instructions if existing else None
 
     now = datetime.now(timezone.utc)
@@ -710,12 +715,13 @@ async def upload_material(
 ) -> UploadAckResponse:
     """Upload PDFs to use as RAG context for generation.
 
-    The lab must already exist (created via POST /curriculum/generate).
-    Extracted text is stored on the LabMaterial and included verbatim
-    in all subsequent LLM prompts for this lab.
+    Works before the lab is generated, which is the usual order: the files are kept against
+    the lab id and the first generation reads them. Once the lab exists, its
+    material_content is updated here and used by later generations.
     """
     store = request.app.state.store
-    material = _owned_lab(request, user, lab_id, course_id)
+    owned_course(request, user, course_id)
+    material = store.get(lab_id, course_id)
 
     uploaded_files = _collect_uploaded_files(file=file, files=files)
     if not uploaded_files:
@@ -734,23 +740,25 @@ async def upload_material(
         request,
         uploaded_files,
         lab_id=lab_id,
-        course_id=material.course_id,
+        course_id=course_id,
         uploaded_by=_actor(user),
         kind="material",
     )
 
     # material_content is derived: every "material" file attached to this lab,
     # in upload order. Rebuilding it here keeps it correct after a delete too.
-    merged_text = request.app.state.file_store.merged_text(lab_id, material.course_id)
-    material.material_content = merged_text
-    material.last_updated = datetime.now(timezone.utc)
-    store.put(material)
+    merged_text = request.app.state.file_store.merged_text(lab_id, course_id)
+    if material is not None:
+        material.material_content = merged_text
+        material.last_updated = datetime.now(timezone.utc)
+        store.put(material)
 
     return UploadAckResponse(
         lab_id=lab_id,
         field="material_content",
         chars_stored=len(merged_text),
-        message=f"{len(uploaded_files)} PDF(s) extracted and stored. Re-generate to apply.",
+        message=f"{len(uploaded_files)} PDF(s) extracted and stored. "
+                + ("Re-generate to apply." if material is not None else "They will be used when you generate the lab."),
     )
 
 
@@ -789,12 +797,15 @@ async def list_files(
 
     Metadata only: the extracted text can be megabytes and no caller needs it.
     """
-    material = _owned_lab(request, user, lab_id, course_id)
-    files = request.app.state.file_store.list_for_lab(lab_id, material.course_id)
+    owned_course(request, user, course_id)
+    files = request.app.state.file_store.list_for_lab(lab_id, course_id)
+    if not files:
+        # A lab that has neither been generated nor been given files does not exist.
+        _get_lab_or_404(request, lab_id, course_id)
 
     return LabFileListResponse(
         lab_id=lab_id,
-        course_id=material.course_id,
+        course_id=course_id,
         files=[LabFileSummary.from_file(f) for f in files],
         total_chars=sum(f.char_count for f in files),
     )
@@ -811,10 +822,11 @@ async def delete_file(
     """Detach a file and rebuild material_content from what is left."""
     store = request.app.state.store
     file_store = request.app.state.file_store
-    material = _owned_lab(request, user, lab_id, course_id)
+    owned_course(request, user, course_id)
+    material = store.get(lab_id, course_id)
 
     existing = file_store.get(file_id)
-    if existing is None or existing.lab_id != lab_id:
+    if existing is None or existing.lab_id != lab_id or existing.course_id != course_id:
         raise HTTPException(
             status_code=404,
             detail={
@@ -828,9 +840,10 @@ async def delete_file(
 
     file_store.delete(file_id)
 
-    material.material_content = file_store.merged_text(lab_id, material.course_id) or None
-    material.last_updated = datetime.now(timezone.utc)
-    store.put(material)
+    if material is not None:
+        material.material_content = file_store.merged_text(lab_id, course_id) or None
+        material.last_updated = datetime.now(timezone.utc)
+        store.put(material)
 
     return DeleteFileResponse(
         file_id=file_id,
@@ -980,7 +993,7 @@ async def generate_spec_only(
     store = request.app.state.store
     owned_course(request, user, req.course_id)
     existing = store.get(req.lab_id, req.course_id)
-    material_content = existing.material_content if existing else None
+    material_content = existing.material_content if existing else _uploaded_text(request, req.lab_id, req.course_id)
     agent_instructions = existing.agent_instructions if existing else None
 
     spec = await _llm_for(request).generate_spec(
