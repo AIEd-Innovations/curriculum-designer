@@ -93,6 +93,10 @@ class ChatLLMClient:
                 raise LLMAuthError(f"The model provider rejected the API key: {detail}") from None
             raise LLMError(f"LLM call failed: {detail}") from None
 
+    async def complete(self, system_prompt: str, user_content: str) -> str:
+        """One prompt, one reply: what an agent with its own prompts needs from the model."""
+        return await self._invoke(system_prompt, user_content)
+
     async def generate_spec(
         self,
         title: str,
@@ -201,6 +205,10 @@ class MockLLMClient:
     Activated when LLM_BACKEND=mock in the environment.
     Returns predictable data so all endpoints can be exercised end-to-end.
     """
+
+    async def complete(self, system_prompt: str, user_content: str) -> str:
+        # Only the critique agent asks this of the mock: stub work always passes.
+        return '{"verdict": "pass", "issues": []}'
 
     async def generate_spec(self, title: str, objectives: list[str], difficulty: str,
                             duration_min: int, material_content: str | None,

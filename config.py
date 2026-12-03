@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     # ── LLM backend ──────────────────────────────────────────────────────────
     # "azure" = real Azure OpenAI calls; "mock" = stub data for dev/test
     llm_backend: str = "azure"
+    # The critique agent reviews each newly generated step once before the instructor sees it.
+    # Costs one extra model call per step, and one more when it sends the work back.
+    critique_enabled: bool = True
 
     # ── Microsoft sign-in (see auth.py) ──────────────────────────────────────
     # The instructor UI's Microsoft app (client) ID. Empty = no check, so local
