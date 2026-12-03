@@ -51,6 +51,7 @@ from models.curriculum import (
 
 from agents.critique import CritiqueAgent, CritiqueReport, critique_once
 import config
+from services import agent_config
 from services.llm_models import SUPPORTED_MODELS, build_client_for_key
 
 # Every route here needs a signed-in instructor (401 without one) while
@@ -362,7 +363,17 @@ def _get_lab_or_404(request: Request, lab_id: str, course_id: str | None = None)
 def _owned_lab(request: Request, user: dict, lab_id: str, course_id: str) -> LabMaterial:
     """The lab, once the caller is known to own the course it is in."""
     owned_course(request, user, course_id)
+    _use_course_files(request, course_id)
     return _get_lab_or_404(request, lab_id, course_id)
+
+
+def _use_course_files(request: Request, course_id: str) -> None:
+    """Apply the course's edited agent files to the prompts built during this request."""
+    store = getattr(request.app.state, "config_store", None)
+    if store is None:
+        return
+    saved = {agent: store.get(agent, course_id) for agent in agent_config.AGENTS}
+    agent_config.activate({agent: doc["value"] for agent, doc in saved.items() if doc})
 
 
 def _uploaded_text(request: Request, lab_id: str, course_id: str) -> str | None:
@@ -540,6 +551,7 @@ async def generate(
     """
     store = request.app.state.store
     owned_course(request, user, req.course_id)
+    _use_course_files(request, req.course_id)
 
     # Preserve RAG context from a prior upload on the same lab_id
     existing = store.get(req.lab_id, req.course_id)
@@ -599,6 +611,7 @@ async def generate_with_material(
     """
     store = request.app.state.store
     owned_course(request, user, course_id)
+    _use_course_files(request, course_id)
 
     # Extract PDF text if one or more files were uploaded
     material_content: str | None = None
@@ -1075,6 +1088,7 @@ async def generate_spec_only(
     """
     store = request.app.state.store
     owned_course(request, user, req.course_id)
+    _use_course_files(request, req.course_id)
     existing = store.get(req.lab_id, req.course_id)
     material_content = existing.material_content if existing else _uploaded_text(request, req.lab_id, req.course_id)
     agent_instructions = existing.agent_instructions if existing else None

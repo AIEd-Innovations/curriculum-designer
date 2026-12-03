@@ -2,31 +2,34 @@
 Prompt templates for the Curriculum Designer LLM pipeline.
 
 All prompts demand strict JSON output so responses can be parsed directly with
-json.loads() + pydantic validation. The helper `_block` renders optional
-context sections cleanly (avoids "None" leaking into prompts).
+json.loads() + pydantic validation.
+
+The wording lives in `agent_files/curriculum.txt` (see services/agent_config.py), which an
+instructor can read and edit; the functions here only fill it in.
 """
 
 from __future__ import annotations
 
 
-def _block(label: str, value: str | None, fallback: str = "None provided.") -> str:
-    """Render an optional context section."""
-    return f"{label}:\n{value if value else fallback}"
+from services.agent_config import section
 
-def _difficulty_guide() -> str:
-    return (
-        "Difficulty tier definitions:\n"
-        "- basic: Recognition or recall. e.g. 'What is X?', 'Which option describes Y?'\n"
-        "- intermediate: Understanding and application. e.g. Why does X happen when Y?', 'What does this code output and why?'\n"
-        "- challenge: Implementation, debugging, or design. e.g. 'Write a function that does X given the constraint Y', 'Find the bug in this code and fix it.'"
-    )
 
-def _material_weight_instruction(weight: str) ->str:
-    if weight == "strict":
-        return "Use NOTHING BUT the uploaded material. Do not introduce new concepts that are not included."
-    if weight == "expansive":
-        return "Use the uploaded material to start off. Add on to it with content that is applicable."
-    return "Use the uploaded material as the main reference. You can expand where applicable."
+def _text(name: str, **values: object) -> str:
+    return section("curriculum", name, **values)
+
+
+def _or_none(value: str | None) -> str:
+    """Optional context: say so rather than leaving a gap or printing "None"."""
+    return value if value else "None provided."
+
+
+def _listed(items: list[str]) -> str:
+    return "\n".join(f"- {item}" for item in items)
+
+
+def _material_weight_instruction(weight: str) -> str:
+    return _text(f"material use: {weight if weight in ('strict', 'expansive') else 'balanced'}")
+
 
 # ── Spec generation ───────────────────────────────────────────────────────────
 
@@ -47,27 +50,13 @@ def build_spec_prompt(
         revision_block = f"\nInstructor feedback to address in this revision:\n{feedback}\n"
         if previous_spec:
             revision_block += f"\nThe current spec, to revise:\n{previous_spec}\n"
-    system = (
-        "You are an expert CS curriculum designer. "
-        "Write clear, complete, and well-structured lab specifications in Markdown. "
-        "Tailor the content to the difficulty level and learning objectives provided."
+    return _text("spec: role"), _text(
+        "spec: instructions",
+        difficulty=difficulty, title=title, duration_min=duration_min,
+        objectives=_listed(objectives), material=_or_none(material_content),
+        instructor_instructions=_or_none(agent_instructions), revision=revision_block,
+        material_use=_material_weight_instruction(material_weight),
     )
-    objectives_list = "\n".join(f"- {obj}" for obj in objectives)
-    user = f"""Write a complete lab specification in Markdown for a {difficulty} lab.
-
-Title: {title}
-Estimated duration: {duration_min} minutes
-
-Learning objectives:
-{objectives_list}
-
-{_block("Uploaded lab material (use as primary reference)", material_content)}
-
-{_block("Instructor instructions", agent_instructions)}
-{revision_block}
-The spec must include these sections: Overview, Learning Objectives, Prerequisites, Setup, Tasks, Submission Requirements.
-Return ONLY the Markdown text. Do not wrap it in a code block or add any prose before/after."""
-    return system, user
 
 
 # ── Quiz generation ───────────────────────────────────────────────────────────
@@ -81,44 +70,17 @@ def build_quiz_prompt(
     num_questions: int = 5,
     material_weight: str = "balanced"
 ) -> tuple[str, str]:
-    objectives_list = "\n".join(f"- {obj}" for obj in objectives)
     feedback_block = (
         f"\nInstructor feedback to address in this regeneration:\n{feedback}\n"
         if feedback else ""
     )
-    system = (
-        "You are an expert CS assessment designer. "
-        "Generate quiz questions that accurately assess the stated learning objectives. "
-        "Questions must be clear, unambiguous, and span multiple difficulty tiers."
+    return _text("quiz: role"), _text(
+        "quiz: instructions",
+        num_questions=num_questions, difficulty_guide=_text("difficulty guide"),
+        feedback=feedback_block, spec=spec_markdown, objectives=_listed(objectives),
+        material=_or_none(material_content), instructor_instructions=_or_none(agent_instructions),
+        material_use=_material_weight_instruction(material_weight),
     )
-    user = f"""Generate exactly {num_questions} quiz questions for the lab below.
-Include at least one question at each difficulty tier: basic, intermediate, challenge.
-{_difficulty_guide()}
-{feedback_block}
-Lab specification:
-{spec_markdown}
-
-Learning objectives:
-{objectives_list}
-
-{_block("Uploaded lab material (use for factual accuracy)", material_content)}
-
-{_block("Instructor instructions", agent_instructions)}
-
-Return ONLY a JSON array. Each element must match this schema exactly:
-[
-  {{
-    "id": "q1",
-    "question": "<question text>",
-    "type": "short_answer|multiple_choice|code|essay",
-    "expected_answer": "<concise expected answer>",
-    "rubric_points": <integer>,
-    "difficulty": "basic|intermediate|challenge",
-    "learning_objective_ref": "<exact text of the objective this targets>"
-  }}
-]
-Return ONLY the JSON array. No prose, no code fence."""
-    return system, user
 
 
 # ── Rubric generation ─────────────────────────────────────────────────────────
@@ -129,36 +91,15 @@ def build_rubric_prompt(
     feedback: str | None = None,
     material_weight: str = "balanced",
 ) -> tuple[str, str]:
-    system = (
-        "You are an expert CS grading rubric designer. "
-        "Create rubrics that are fair, specific, and aligned with the lab tasks and quiz."
-    )
     feedback_block = (
         f"\nInstructor feedback on generated lab materials that need to be revised:\n{feedback}\n"
         if feedback else ""
     )
-    user = f"""Generate a grading rubric for the lab below. Include at least 3 criteria.
-Criteria should reflect the lab tasks, skills tested, and quiz content.
-{_material_weight_instruction(material_weight)}
-{feedback_block}
-Lab specification:
-{spec_markdown}
-
-Quiz questions (for alignment):
-{quiz_json}
-
-Return ONLY this JSON object:
-{{
-  "code_weight": 0.6,
-  "report_weight": 0.3,
-  "manual_weight": 0.1,
-  "criteria": [
-    {{"name": "<criterion name>", "weight": <float 0-1>, "description": "<what earns full marks>"}},
-    ...
-  ]
-}}
-Return ONLY the JSON object. No prose, no code fence."""
-    return system, user
+    return _text("rubric: role"), _text(
+        "rubric: instructions",
+        material_use=_material_weight_instruction(material_weight), feedback=feedback_block,
+        spec=spec_markdown, quiz=quiz_json,
+    )
 
 
 # ── Self-review ───────────────────────────────────────────────────────────────
@@ -176,33 +117,10 @@ def build_self_review_prompt(
         if rubric_json is not None
         else "Rubric: not written yet. Skip check 3."
     )
-    objectives_list = "\n".join(f"- {obj}" for obj in objectives)
-    system = (
-        "You are a quality reviewer for CS lab materials. "
-        "Identify internal consistency issues, coverage gaps, and unclear items."
+    return _text("self-review: role"), _text(
+        "self-review: instructions",
+        objectives=_listed(objectives), spec=spec_markdown, quiz=quiz_json, rubric=rubric_block,
     )
-    user = f"""Review the lab materials below for quality issues.
-
-Learning objectives:
-{objectives_list}
-
-Lab specification:
-{spec_markdown}
-
-Quiz:
-{quiz_json}
-
-{rubric_block}
-
-Check for:
-1. Quiz questions that do not map to any learning objective
-2. Difficulty tiers missing (must have basic, intermediate, and challenge)
-3. Rubric criteria that do not align with lab tasks
-4. Ambiguous or unclear question wording
-
-Return ONLY a JSON array of strings. Each string is one specific issue found.
-Return [] if no issues. No prose, no code fence."""
-    return system, user
 
 
 # ── Check typos ───────────────────────────────────────────────────────────────
@@ -212,28 +130,6 @@ def build_check_typos_prompt(
     quiz_json: str,
     rubric_json: str,
 ) -> tuple[str, str]:
-    system = (
-        "You are a meticulous technical proofreader for CS educational content. "
-        "Find all typos, grammatical errors, factual inconsistencies, and ambiguities."
+    return _text("proofreading: role"), _text(
+        "proofreading: instructions", spec=spec_markdown, quiz=quiz_json, rubric=rubric_json,
     )
-    user = f"""Proofread the following lab materials for errors and issues.
-
-SPEC:
-{spec_markdown}
-
-QUIZ:
-{quiz_json}
-
-RUBRIC:
-{rubric_json}
-
-Return ONLY a JSON array. Each element must match:
-[
-  {{
-    "location": "spec.overview|spec.tasks|Q1|Q2|rubric.criteria[0]|...",
-    "type": "typo|inconsistency|ambiguity|factual",
-    "suggestion": "<specific correction or improvement>"
-  }}
-]
-Return [] if nothing found. No prose, no code fence."""
-    return system, user
