@@ -20,6 +20,10 @@ Set `LLM_BACKEND=mock` in `.env` to run without Azure credentials. In mock mode 
 
 Step by step (the instructor approves each step before the next is generated): `POST /curriculum/generate-spec`, then `POST /curriculum/{lab_id}/steps/{spec|quiz|rubric}/generate` (optional `feedback`) and `.../approve`. Add `"self_review": true` to the quiz `generate` call to have the agent review the quiz and rewrite it once if it finds problems (off by default: two extra model calls). The quiz needs an approved spec and the rubric an approved quiz. `POST /curriculum/generate` still runs the whole pipeline at once.
 
+### Agent configuration files
+
+Everything this service tells the model is in two text files, `agent_files/curriculum.txt` and `agent_files/critique.txt`. An instructor can read and edit them per course: `GET`, `PUT {content}` and `DELETE` (reset) on `/agent-configs/{curriculum|critique}?course_id=`. Saving is refused if a section or a required `${...}` word was removed. Edited copies are stored in the shared `agent_configs` collection (course scope, key `config_file`).
+
 ### Critique agent
 
 Each newly generated spec, quiz and rubric is read by a second agent (`agents/critique.py`) with the lab material, before the instructor sees it. It passes the work or sends it back once with concrete problems; there is never a second round. The response carries `critique: {step, outcome: passed|revised|unavailable, issues}` (not stored with the lab). If the review or rewrite fails, the first draft is returned. It does not run on changes the instructor asked for, or when `self_review` is set. It costs one extra model call per step, two when it sends work back: turn it off with `CRITIQUE_ENABLED=false` or `"critique": false` on a request.

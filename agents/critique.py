@@ -21,6 +21,7 @@ from typing import Any, Awaitable, Callable, Literal, Protocol, TypeVar
 from pydantic import BaseModel, Field
 
 from models.curriculum import QuizQuestion, Rubric, Step
+from services.agent_config import section
 from services.llm import LLMError
 
 logger = logging.getLogger(__name__)
@@ -53,34 +54,8 @@ class CritiqueReport(BaseModel):
     issues: list[str] = Field(default_factory=list)
 
 
-_CHECKS: dict[str, str] = {
-    "spec": (
-        "1. A learning objective that the spec does not cover\n"
-        "2. A task that cannot be done with the setup and prerequisites given, or in the time allowed\n"
-        "3. Content that contradicts the lab material, or breaks the material-use rule below\n"
-        "4. An instructor instruction that was ignored\n"
-        "5. A missing section: Overview, Learning Objectives, Prerequisites, Setup, Tasks, Submission Requirements"
-    ),
-    "quiz": (
-        "1. A question whose expected answer is wrong or incomplete\n"
-        "2. A question that tests something neither the spec nor the objectives cover\n"
-        "3. A learning objective with no question\n"
-        "4. Wording a student could reasonably read two ways\n"
-        "5. No mix of basic, intermediate and challenge questions"
-    ),
-    "rubric": (
-        "1. A task in the spec, or a skill the quiz tests, that no criterion grades\n"
-        "2. A criterion that grades something the lab never asks for\n"
-        "3. Criterion weights that are clearly out of proportion to the work, or do not add up to 1\n"
-        "4. A description too vague for two graders to score the same way"
-    ),
-}
-
-_MATERIAL_RULES = {
-    "strict": "Only concepts found in the lab material may be used.",
-    "balanced": "The lab material is the main reference; reasonable additions are fine.",
-    "expansive": "The lab material is a starting point; additions are encouraged.",
-}
+def _text(name: str, **values: object) -> str:
+    return section("critique", name, **values)
 
 
 def build_critique_prompt(
@@ -96,14 +71,8 @@ def build_critique_prompt(
     quiz: list[QuizQuestion] | None = None,
     rubric: Rubric | None = None,
 ) -> tuple[str, str]:
-    """Returns (system_prompt, user_content) for reviewing one step."""
-    system = (
-        "You are a critique agent reviewing lab materials that another agent wrote, before an "
-        "instructor sees them. Report only concrete problems an instructor would send the work back "
-        "for. Do not report matters of taste, and do not invent problems: good work should pass."
-    )
-
-    objectives_list = "\n".join(f"- {o}" for o in objectives)
+    """Returns (system_prompt, user_content) for reviewing one step. The wording is in
+    `agent_files/critique.txt`."""
     work = [f"Lab specification{' (under review)' if step == 'spec' else ' (already approved)'}:\n{spec_markdown}"]
     if step in ("quiz", "rubric") and quiz is not None:
         label = " (under review)" if step == "quiz" else " (already approved)"
@@ -111,19 +80,17 @@ def build_critique_prompt(
     if step == "rubric" and rubric is not None:
         work.append(f"Rubric (under review):\n{json.dumps(rubric.model_dump(), indent=2)}")
 
-    user = "\n\n".join([
-        f"Review the {step} of a {difficulty} lab ({duration_min} minutes).",
-        f"Learning objectives:\n{objectives_list}",
-        f"Material-use rule: {_MATERIAL_RULES.get(material_weight, _MATERIAL_RULES['balanced'])}",
-        f"Lab material:\n{material_content or 'None uploaded.'}",
-        f"Instructor instructions:\n{agent_instructions or 'None provided.'}",
-        *work,
-        f"Look only at the {step}, and check for:\n{_CHECKS[step]}",
-        'Return ONLY this JSON object, with no prose and no code fence:\n'
-        '{"verdict": "pass" or "revise", "issues": ["<one specific problem and where it is>", ...]}\n'
-        'Use "pass" with an empty list when there is nothing that needs a rewrite.',
-    ])
-    return system, user
+    weight = material_weight if material_weight in ("strict", "expansive") else "balanced"
+    return _text("role"), _text(
+        "instructions",
+        step=step, difficulty=difficulty, duration_min=duration_min,
+        objectives="\n".join(f"- {o}" for o in objectives),
+        material_use=_text(f"material use: {weight}"),
+        material=material_content or "None uploaded.",
+        instructor_instructions=agent_instructions or "None provided.",
+        work="\n\n".join(work),
+        checks=_text(f"checks: {step}"),
+    )
 
 
 class CritiqueAgent:

@@ -31,8 +31,10 @@ from fastapi.responses import JSONResponse
 
 from config import settings
 from graphs.generation import build_generation_graph
+from routers.agent_configs import router as agent_config_router
 from routers.curriculum import router as curriculum_router
 from routers.instructor import router as instructor_router
+from services.agent_config import build_config_store
 from services.llm import LLMAuthError, LLMError, build_llm_client
 from services.storage import build_file_store, build_store
 from services.system import build_system_store
@@ -57,6 +59,9 @@ async def lifespan(app: FastAPI):
         settings.storage_backend, settings.mongodb_uri, settings.mongodb_db
     )
     app.state.file_store = build_file_store(
+        settings.storage_backend, settings.mongodb_uri, settings.mongodb_db
+    )
+    app.state.config_store = build_config_store(
         settings.storage_backend, settings.mongodb_uri, settings.mongodb_db
     )
     app.state.system_store = build_system_store(
@@ -108,6 +113,7 @@ app.add_middleware(
 
 app.include_router(curriculum_router)
 app.include_router(instructor_router)
+app.include_router(agent_config_router)
 
 
 # ── Error envelope (contract §97–107) ─────────────────────────────────────────
