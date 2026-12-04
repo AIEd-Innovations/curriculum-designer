@@ -22,7 +22,7 @@ Step by step (the instructor approves each step before the next is generated): `
 
 ### Agent configuration files
 
-Everything this service tells the model is in two text files, `agent_files/curriculum.txt` and `agent_files/critique.txt`. An instructor can read and edit them per course: `GET`, `PUT {content}` and `DELETE` (reset) on `/agent-configs/{curriculum|critique}?course_id=`. Saving is refused if a section or a required `${...}` word was removed. Edited copies are stored in the shared `agent_configs` collection (course scope, key `config_file`).
+Everything this service tells the model is in two text files, `agent_files/curriculum.txt` and `agent_files/critique.txt`. An instructor can read and edit them per course: `GET`, `PUT {content}` and `DELETE` (reset) on `/agent-configs/{curriculum|critique}?course_id=`. Saving is refused if a section or a required `${...}` word was removed. Each file starts with `=== model settings ===`: `temperature: auto` (0.3 where the model accepts it, asked again without it if refused), `default` (send none) or a number from 0 to 2. Edited copies are stored in the shared `agent_configs` collection (course scope, key `config_file`).
 
 ### Critique agent
 
