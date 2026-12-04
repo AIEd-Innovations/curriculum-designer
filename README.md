@@ -155,3 +155,19 @@ It reads `.env`, creates the indexes, writes a throwaway lab, file, user and
 course, reads them back **on a second connection** — so what survives is the
 database, not the process — and deletes them again. It never prints the
 password, and it exits non-zero on the first problem, so it can gate a deploy.
+
+## Updating dependencies
+
+`requirements.in` lists what the service needs as version ranges. `requirements.txt` is generated from it and
+records the exact version of everything installed, including indirect dependencies and the commit of each
+package taken from GitHub, so a deploy only changes when this file changes. Do not edit it by hand.
+
+After editing `requirements.in`, regenerate it with [uv](https://docs.astral.sh/uv/):
+
+```bash
+uv pip compile requirements.in -o requirements.txt --universal --python-version 3.10 --no-annotate
+```
+
+That keeps the versions already locked where it can. To move to newer ones, add `--upgrade` (everything) or
+`--upgrade-package NAME` (one package, which is also how to take a newer commit of a GitHub package). Then
+install into a fresh virtual environment, run the tests, and put both files in the same pull request.
