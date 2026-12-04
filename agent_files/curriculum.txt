@@ -5,6 +5,12 @@ are filled in for each request. Keep the section names, and keep the ${...} word
 section already uses; without them the agent would not receive that information.
 Text above the first section, like this, is only a note and is never sent.
 
+=== model settings ===
+# temperature: how much the writing varies between runs.
+#   auto     0.3 where the model accepts it (Claude gets none), and no value if the model refuses it
+#   default  send no temperature, so the model uses its own
+#   0 to 2   send exactly this number; some models refuse anything but their own default
+temperature: auto
 === difficulty guide ===
 Difficulty tier definitions:
 - basic: Recognition or recall. e.g. 'What is X?', 'Which option describes Y?'

@@ -37,24 +37,25 @@ SUPPORTED_MODELS: dict[str, Model] = {
 }
 
 
-def _chat_model(model: Model, api_key: str):
+def _chat_model(model: Model, api_key: str, temperature: float | None = None):
     """Build the LangChain chat model for one vendor.
 
     Vendor packages are imported here so a deployment that only uses the
     server-side default does not need them installed.
     """
+    extra = {} if temperature is None else {"temperature": temperature}
     try:
         if model.vendor == "openai":
             from langchain_openai import ChatOpenAI
 
-            return ChatOpenAI(model=model.id, api_key=api_key, temperature=0.3)
+            return ChatOpenAI(model=model.id, api_key=api_key, **extra)
         if model.vendor == "anthropic":
             from langchain_anthropic import ChatAnthropic
 
-            return ChatAnthropic(model=model.id, api_key=api_key)  # Claude 5.5 rejects a temperature
+            return ChatAnthropic(model=model.id, api_key=api_key, **extra)
         from langchain_google_genai import ChatGoogleGenerativeAI
 
-        return ChatGoogleGenerativeAI(model=model.id, google_api_key=api_key, temperature=0.3)
+        return ChatGoogleGenerativeAI(model=model.id, google_api_key=api_key, **extra)
     except ImportError as exc:
         raise LLMError(
             f"The {model.vendor} client library is not installed on this server: {exc}"
@@ -64,4 +65,9 @@ def _chat_model(model: Model, api_key: str):
 def build_client_for_key(model_id: str, api_key: str) -> ChatLLMClient:
     """A client that calls `model_id` with the teacher's own key."""
     model = SUPPORTED_MODELS[model_id]
-    return ChatLLMClient(_chat_model(model, api_key), secret=api_key)
+    # Claude 5.5 rejects a temperature, so "auto" sends it none.
+    auto = None if model.vendor == "anthropic" else 0.3
+    return ChatLLMClient(
+        _chat_model(model, api_key, auto), secret=api_key,
+        rebuild=lambda temperature: _chat_model(model, api_key, temperature), auto_temperature=auto,
+    )

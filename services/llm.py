@@ -16,6 +16,7 @@ from langchain_openai import AzureChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from models.curriculum import QuizQuestion, Rubric, RubricCriterion, TypoIssue
+from services import agent_config
 from services.prompts import (
     build_spec_prompt,
     build_quiz_prompt,
@@ -55,6 +56,14 @@ def _strip_fences(text: str) -> str:
     return text.strip()
 
 
+def _rejects_temperature(exc: Exception) -> bool:
+    """Whether a provider's error says this model will not take the temperature sent."""
+    text = str(exc).lower()
+    return "temperature" in text and any(
+        word in text for word in ("unsupported", "not support", "deprecated", "not allowed", "only the default")
+    )
+
+
 class ChatLLMClient:
     """Generation steps on top of any LangChain chat model.
 
@@ -62,18 +71,41 @@ class ChatLLMClient:
     Azure OpenAI, OpenAI, Anthropic or Gemini.
     """
 
-    def __init__(self, chat_model, secret: str = "") -> None:
+    def __init__(self, chat_model, secret: str = "", rebuild=None, auto_temperature: float | None = None) -> None:
+        """`rebuild(temperature)` makes the model with that temperature, or none for None; without
+        it `chat_model` is used as it is. `auto_temperature` is what "auto" sends."""
         self._llm = chat_model
+        self._rebuild = rebuild
+        self._auto = auto_temperature
         # A per-request teacher key. Scrubbed from error text, never logged.
         self._secret = secret
 
-    async def _invoke(self, system_prompt: str, user_content: str) -> str:
+    async def _send(self, messages, agent: str):
+        """Call the model with the temperature the agent's configuration file asks for."""
+        if self._rebuild is None:
+            return await self._llm.ainvoke(messages)
+        wanted = agent_config.temperature(agent)
+        value = self._auto if wanted == "auto" else None if wanted == "default" else wanted
+        try:
+            return await self._rebuild(value).ainvoke(messages)
+        except Exception as exc:
+            if value is None or not _rejects_temperature(exc):
+                raise
+            if wanted != "auto":
+                raise LLMError(
+                    f"This model does not accept temperature {value:g}. Under Customize Agents, set "
+                    '"temperature: auto" or "temperature: default".'
+                ) from None
+            logger.warning("The model refused temperature %s; asking again without it", value)
+            return await self._rebuild(None).ainvoke(messages)
+
+    async def _invoke(self, system_prompt: str, user_content: str, agent: str = "curriculum") -> str:
         messages = [
             SystemMessage(content=system_prompt),
             HumanMessage(content=user_content),
         ]
         try:
-            response = await self._llm.ainvoke(messages)
+            response = await self._send(messages, agent)
             raw = response.content
             if isinstance(raw, list):
                 # Newer Claude models return a thinking block before the text;
@@ -85,6 +117,8 @@ class ChatLLMClient:
                 )
             logger.debug("LLM raw response (first 200 chars): %s", str(raw)[:200])
             return _strip_fences(str(raw))
+        except LLMError:
+            raise
         except Exception as exc:
             detail = str(exc)
             if self._secret:
@@ -95,7 +129,7 @@ class ChatLLMClient:
 
     async def complete(self, system_prompt: str, user_content: str) -> str:
         """One prompt, one reply: what an agent with its own prompts needs from the model."""
-        return await self._invoke(system_prompt, user_content)
+        return await self._invoke(system_prompt, user_content, agent="critique")
 
     async def generate_spec(
         self,
@@ -188,15 +222,17 @@ class ChatLLMClient:
 class AzureLLMClient(ChatLLMClient):
 
     def __init__(self, settings: "Settings") -> None:
-        super().__init__(
-            AzureChatOpenAI(
+        def build(temperature: float | None):
+            extra = {} if temperature is None else {"temperature": temperature}
+            return AzureChatOpenAI(
                 azure_endpoint=settings.azure_openai_endpoint,
                 api_key=settings.azure_openai_api_key,
                 azure_deployment=settings.azure_openai_deployment_name,
                 api_version=settings.azure_openai_api_version,
-                temperature=0.3,
+                **extra,
             )
-        )
+
+        super().__init__(build(0.3), rebuild=build, auto_temperature=0.3)
 
 
 class MockLLMClient:

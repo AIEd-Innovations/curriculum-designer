@@ -25,6 +25,11 @@ MAX_CHARS = 40_000
 _FILES = Path(__file__).resolve().parent.parent / "agent_files"
 _HEADING = re.compile(r"^=== (.+?) ===[ \t]*$", re.MULTILINE)
 
+SETTINGS = "model settings"
+#: Sections a saved file may leave out: copies saved before they existed stay valid, and
+#: the built-in value applies.
+OPTIONAL = (SETTINGS,)
+
 #: The `${...}` words a section cannot lose without the agent losing its input.
 REQUIRED: dict[str, dict[str, tuple[str, ...]]] = {
     "curriculum": {
@@ -58,13 +63,45 @@ def problems(agent: str, text: str) -> list[str]:
     sections = parse(text)
     found = []
     for name in parse(default_text(agent)):
-        if name not in sections:
+        if name not in sections and name not in OPTIONAL:
             found.append(f'The section "=== {name} ===" is missing.')
     for name, words in REQUIRED[agent].items():
         if name in sections:
             lost = [w for w in words if "${" + w + "}" not in sections[name]]
             found.extend(f'The section "{name}" no longer uses ${{{w}}}.' for w in lost)
+    if SETTINGS in sections:
+        try:
+            _temperature_in(sections[SETTINGS])
+        except ValueError as exc:
+            found.append(str(exc))
     return found
+
+
+def _temperature_in(body: str) -> str | float:
+    value: str | float = "auto"
+    for line in body.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, _, raw = line.partition(":")
+        raw = raw.strip().lower()
+        if name.strip().lower() != "temperature":
+            raise ValueError(f'Unknown model setting "{name.strip()}". The only one is "temperature".')
+        if raw in ("auto", "default"):
+            value = raw
+            continue
+        try:
+            value = float(raw)
+        except ValueError:
+            raise ValueError('temperature must be "auto", "default" or a number from 0 to 2.') from None
+        if not 0 <= value <= 2:
+            raise ValueError('temperature must be "auto", "default" or a number from 0 to 2.')
+    return value
+
+
+def temperature(agent: str) -> str | float:
+    """The temperature setting in force for this agent: "auto", "default" or a number."""
+    return _temperature_in(section(agent, SETTINGS))
 
 
 # ── The files in force for the current request ───────────────────────────────
