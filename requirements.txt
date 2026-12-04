@@ -29,3 +29,6 @@ aieic-shared @ git+https://github.com/yuki011121/aieic-shared.git
 # Shared MongoDB layer: the users / courses / enrollments stores
 # https://github.com/AIEd-Innovations/databases
 aied-db @ git+https://github.com/AIEd-Innovations/databases.git
+
+# 1.46.0 breaks every request: fastapi calls get_logger with arguments it no longer accepts
+opentelemetry-api<1.46
