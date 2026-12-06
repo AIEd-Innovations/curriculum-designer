@@ -131,6 +131,6 @@ def build_system_store(backend: str, uri: str = "", db_name: str = "aied"):
                 "pip install -r requirements.txt (aied-db)."
             ) from exc
 
-        client = MongoClient(uri, appname="curriculum-designer")
+        client = MongoClient(uri, appname="curriculum-designer", tz_aware=True)
         return MongoSystemStore(client[db_name])
     raise ValueError(f"Unknown storage backend: {backend!r}")
