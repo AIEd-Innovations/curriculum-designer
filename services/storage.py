@@ -87,7 +87,7 @@ class MongoStore(CurriculumStore):
         if client is None:
             from pymongo import MongoClient
 
-            client = MongoClient(uri, appname="curriculum-designer")
+            client = MongoClient(uri, appname="curriculum-designer", tz_aware=True)
         self._client = client
         self._labs = client[db_name]["labs"]
         self._ensure_indexes()
@@ -211,7 +211,7 @@ class MongoFileStore(LabFileStore):
         if client is None:
             from pymongo import MongoClient
 
-            client = MongoClient(uri, appname="curriculum-designer")
+            client = MongoClient(uri, appname="curriculum-designer", tz_aware=True)
         self._client = client
         self._files = client[db_name]["lab_files"]
         self._ensure_indexes()

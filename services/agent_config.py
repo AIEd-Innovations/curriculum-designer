@@ -176,4 +176,5 @@ def build_config_store(backend: str, uri: str, db_name: str):
         return MemoryConfigStore()
     from pymongo import MongoClient
 
-    return MongoConfigStore(MongoClient(uri, appname="curriculum-designer")[db_name]["agent_configs"])
+    client = MongoClient(uri, appname="curriculum-designer", tz_aware=True)
+    return MongoConfigStore(client[db_name]["agent_configs"])
