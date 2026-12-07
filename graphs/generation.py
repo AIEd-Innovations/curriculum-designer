@@ -77,7 +77,6 @@ async def rubric_generator_node(state: GenerationState) -> dict:
     logger.info("rubric_generator: generating rubric")
     rubric = await state["llm_client"].generate_rubric(
         spec_markdown=state["spec_markdown"],
-        quiz=state["quiz"],
         feedback=state.get("feedback"),
     )
     return {"rubric": rubric}

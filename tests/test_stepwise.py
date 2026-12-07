@@ -1,4 +1,4 @@
-"""Step-by-step generation: the instructor approves the spec, then the quiz, then the rubric."""
+"""Step-by-step generation: the spec and its rubric are approved together, then the quiz."""
 
 from __future__ import annotations
 
@@ -56,10 +56,31 @@ def test_quiz_is_locked_until_the_spec_is_approved(client):
     assert r.json()["error"]["code"] == "STEP_NOT_READY"
 
 
-def test_rubric_is_locked_until_the_quiz_is_approved(client):
+def test_rubric_is_written_from_the_spec_before_anything_is_approved(client):
     start(client)
+    lab = step(client, "rubric", "generate").json()
+    assert lab["rubric"]["criteria"]
+    assert lab["quiz"] == [] and lab["spec_status"] == "pending"
+
+
+def test_rubric_is_approved_after_the_spec(client):
+    start(client)
+    step(client, "rubric", "generate")
+    assert step(client, "rubric", "approve").json()["error"]["code"] == "STEP_NOT_READY"
     step(client, "spec", "approve")
-    assert step(client, "rubric", "generate").status_code == 409
+    assert step(client, "rubric", "approve").json()["rubric_status"] == "approved"
+
+
+def test_quiz_and_rubric_do_not_reset_each_other(client):
+    start(client)
+    step(client, "rubric", "generate")
+    step(client, "spec", "approve")
+    step(client, "rubric", "approve")
+    step(client, "quiz", "generate")
+    step(client, "quiz", "approve")
+    assert step(client, "quiz", "generate", feedback="harder").json()["rubric_status"] == "approved"
+    step(client, "quiz", "approve")
+    assert step(client, "rubric", "generate", feedback="more on tests").json()["quiz_status"] == "approved"
 
 
 def test_cannot_approve_a_step_out_of_order_or_before_it_exists(client):
@@ -71,11 +92,11 @@ def test_cannot_approve_a_step_out_of_order_or_before_it_exists(client):
 
 def test_full_flow_ends_with_the_lab_approved(client):
     start(client)
-    assert step(client, "spec", "approve").json()["approval_status"] == "pending"
-    assert len(step(client, "quiz", "generate").json()["quiz"]) == 3
-    step(client, "quiz", "approve")
     assert step(client, "rubric", "generate").json()["rubric"]["criteria"]
-    lab = step(client, "rubric", "approve").json()
+    assert step(client, "spec", "approve").json()["approval_status"] == "pending"
+    step(client, "rubric", "approve")
+    assert len(step(client, "quiz", "generate").json()["quiz"]) == 3
+    lab = step(client, "quiz", "approve").json()
     assert lab["approval_status"] == "approved"
     assert lab["approved_by"] == "prof"
     assert lab["version"] == 1
@@ -83,14 +104,16 @@ def test_full_flow_ends_with_the_lab_approved(client):
 
 def test_spec_feedback_regenerates_the_spec_and_relocks_later_steps(client):
     start(client)
+    step(client, "rubric", "generate")
     step(client, "spec", "approve")
+    step(client, "rubric", "approve")
     step(client, "quiz", "generate")
     step(client, "quiz", "approve")
 
     lab = step(client, "spec", "generate", feedback="add a recursion section").json()
     assert "add a recursion section" in lab["spec_markdown"]
     assert lab["spec_status"] == "needs_changes"
-    assert lab["quiz_status"] == "pending"
+    assert (lab["rubric_status"], lab["quiz_status"]) == ("pending", "pending")
     assert lab["version"] == 2
     assert lab["feedback_history"][-1]["step"] == "spec"
     # the quiz cannot be approved again until the new spec is

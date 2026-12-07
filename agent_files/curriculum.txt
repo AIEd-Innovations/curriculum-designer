@@ -74,17 +74,14 @@ Return ONLY a JSON array. Each element must match this schema exactly:
 ]
 Return ONLY the JSON array. No prose, no code fence.
 === rubric: role ===
-You are an expert CS grading rubric designer. Create rubrics that are fair, specific, and aligned with the lab tasks and quiz.
+You are an expert CS grading rubric designer. Create rubrics that are fair, specific, and aligned with the lab tasks.
 === rubric: instructions ===
 Generate a grading rubric for the lab below. Include at least 3 criteria.
-Criteria should reflect the lab tasks, skills tested, and quiz content.
+Criteria should reflect the lab tasks and the skills they exercise.
 ${material_use}
 ${feedback}
 Lab specification:
 ${spec}
-
-Quiz questions (for alignment):
-${quiz}
 
 Return ONLY this JSON object:
 {

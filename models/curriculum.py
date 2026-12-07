@@ -53,7 +53,9 @@ ApprovalStatus = Literal["pending", "approved", "needs_changes"]
 # The three steps of generation, in order. Each is approved by the instructor
 # before the next one is generated.
 Step = Literal["spec", "quiz", "rubric"]
-STEPS: tuple[str, ...] = ("spec", "quiz", "rubric")
+STEPS: tuple[str, ...] = ("spec", "rubric", "quiz")
+#: What each step is written from. The rubric grades the lab, so it needs the spec and not the quiz.
+STEP_NEEDS: dict[str, tuple[str, ...]] = {"spec": (), "rubric": ("spec",), "quiz": ("spec",)}
 
 
 class FeedbackEntry(BaseModel):

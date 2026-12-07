@@ -42,6 +42,7 @@ from models.curriculum import (
     GenerateRequest,
     LabMaterial,
     RequestChangesRequest,
+    STEP_NEEDS,
     STEPS,
     Rubric,
     StepRequest,
@@ -949,15 +950,16 @@ async def request_changes(
 
 # ── Step-by-step generation ───────────────────────────────────────────────────
 #
-# The instructor approves each step before the next is generated:
+# The rubric grades the lab, so it is written from the spec and reviewed with it; the
+# quiz is written from the approved spec:
 #   POST /generate-spec                    -> spec only
 #   POST /{lab_id}/steps/spec/generate     -> regenerate the spec (with feedback)
+#   POST /{lab_id}/steps/rubric/generate   -> (re)generate the rubric from the spec
 #   POST /{lab_id}/steps/spec/approve      -> unlocks the quiz
+#   POST /{lab_id}/steps/rubric/approve    -> needs the spec approved
 #   POST /{lab_id}/steps/quiz/generate     -> (re)generate the quiz
-#   POST /{lab_id}/steps/quiz/approve      -> unlocks the rubric
-#   POST /{lab_id}/steps/rubric/generate   -> (re)generate the rubric
-#   POST /{lab_id}/steps/rubric/approve    -> the lab is approved
-# Changing a step puts every later step back to "pending".
+#   POST /{lab_id}/steps/quiz/approve      -> the lab is approved once all three are
+# Changing the spec puts the rubric and quiz back to "pending".
 
 def _conflict(code: str, message: str) -> HTTPException:
     return HTTPException(
@@ -981,9 +983,10 @@ def _status_of(material: LabMaterial, step: str) -> str:
 
 
 def _reset_after(material: LabMaterial, step: str) -> None:
-    """A changed step makes every later step stale: it has to be looked at again."""
-    for later in STEPS[STEPS.index(step) + 1:]:
-        setattr(material, f"{later}_status", "pending")
+    """A changed step makes the steps written from it stale: they have to be looked at again."""
+    for later, needs in STEP_NEEDS.items():
+        if step in needs:
+            setattr(material, f"{later}_status", "pending")
 
 
 def _refresh_overall(material: LabMaterial, approved_by: str | None = None, notes: str | None = None) -> None:
@@ -1061,13 +1064,12 @@ async def _critique_step(llm, material: LabMaterial, step: str) -> CritiqueRepor
         async def rewrite(draft, feedback: str):
             return await llm.generate_rubric(
                 spec_markdown=material.spec_markdown,
-                quiz=material.quiz,
                 feedback=f"{feedback}\n\nThe rubric to revise:\n{_as_json(draft)}",
             )
 
         material.rubric, report = await critique_once(
             agent, "rubric", material.rubric,
-            lambda draft: _critique_inputs(material, quiz=material.quiz, rubric=draft), rewrite,
+            lambda draft: _critique_inputs(material, rubric=draft), rewrite,
         )
     return report
 
@@ -1138,7 +1140,7 @@ async def generate_step(
 ) -> StepResult:
     """Generate or regenerate one step, optionally addressing instructor feedback.
 
-    The quiz needs an approved spec and the rubric needs an approved quiz. Without
+    The quiz needs an approved spec; the rubric only needs the spec to exist. Without
     instructor feedback, the critique agent reviews the result once before it is returned.
     """
     _check_step(step)
@@ -1146,8 +1148,8 @@ async def generate_step(
     material = _owned_lab(request, user, lab_id, course_id)
     if step == "quiz" and material.spec_status != "approved":
         raise _conflict("STEP_NOT_READY", "Approve the spec before generating the quiz.")
-    if step == "rubric" and material.quiz_status != "approved":
-        raise _conflict("STEP_NOT_READY", "Approve the quiz before generating the rubric.")
+    if step == "rubric" and not material.spec_markdown:
+        raise _conflict("STEP_NOT_READY", "Generate the spec before the rubric.")
 
     feedback = (body.feedback or "").strip() or None
     llm = _llm_for(request)
@@ -1188,7 +1190,6 @@ async def generate_step(
     else:
         material.rubric = await llm.generate_rubric(
             spec_markdown=material.spec_markdown,
-            quiz=material.quiz,
             feedback=feedback,
         )
 
@@ -1231,7 +1232,7 @@ async def approve_step(
     _check_step(step)
     store = request.app.state.store
     material = _owned_lab(request, user, lab_id, course_id)
-    for earlier in STEPS[:STEPS.index(step)]:
+    for earlier in STEP_NEEDS[step]:
         if _status_of(material, earlier) != "approved":
             raise _conflict("STEP_NOT_READY", f"Approve the {earlier} first.")
     if step == "quiz" and not material.quiz:

@@ -35,7 +35,7 @@ REQUIRED: dict[str, dict[str, tuple[str, ...]]] = {
     "curriculum": {
         "spec: instructions": ("title", "objectives", "material", "instructor_instructions", "revision"),
         "quiz: instructions": ("spec", "objectives", "feedback"),
-        "rubric: instructions": ("spec", "quiz", "feedback"),
+        "rubric: instructions": ("spec", "feedback"),
         "self-review: instructions": ("spec", "quiz"),
         "proofreading: instructions": ("spec", "quiz", "rubric"),
     },

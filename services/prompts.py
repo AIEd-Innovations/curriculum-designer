@@ -87,7 +87,6 @@ def build_quiz_prompt(
 
 def build_rubric_prompt(
     spec_markdown: str,
-    quiz_json: str,
     feedback: str | None = None,
     material_weight: str = "balanced",
 ) -> tuple[str, str]:
@@ -98,7 +97,8 @@ def build_rubric_prompt(
     return _text("rubric: role"), _text(
         "rubric: instructions",
         material_use=_material_weight_instruction(material_weight), feedback=feedback_block,
-        spec=spec_markdown, quiz=quiz_json,
+        # A course's saved prompt from before the rubric stopped reading the quiz may still say ${quiz}.
+        spec=spec_markdown, quiz="",
     )
 
 

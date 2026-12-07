@@ -73,10 +73,10 @@ def build_critique_prompt(
 ) -> tuple[str, str]:
     """Returns (system_prompt, user_content) for reviewing one step. The wording is in
     `agent_files/critique.txt`."""
-    work = [f"Lab specification{' (under review)' if step == 'spec' else ' (already approved)'}:\n{spec_markdown}"]
-    if step in ("quiz", "rubric") and quiz is not None:
-        label = " (under review)" if step == "quiz" else " (already approved)"
-        work.append(f"Quiz{label}:\n{json.dumps([q.model_dump() for q in quiz], indent=2)}")
+    label = {"spec": " (under review)", "quiz": " (already approved)"}.get(step, "")
+    work = [f"Lab specification{label}:\n{spec_markdown}"]
+    if step == "quiz" and quiz is not None:
+        work.append(f"Quiz (under review):\n{json.dumps([q.model_dump() for q in quiz], indent=2)}")
     if step == "rubric" and rubric is not None:
         work.append(f"Rubric (under review):\n{json.dumps(rubric.model_dump(), indent=2)}")
 
