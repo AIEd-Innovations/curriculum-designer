@@ -4,7 +4,8 @@ No instructor sign-in: the key the instructor hands out is what gives access. So
 what a student is meant to see is returned, and only once the whole lab is approved.
 Expected answers, the rubric and uploaded material never leave through here.
 
-The ids are readable, so a key can be guessed. That is accepted for the prototype.
+The numbers in the ids are random, which makes a key hard to guess. A key still shows the
+instructor and course names; encrypting it is left for a later version.
 """
 
 from __future__ import annotations

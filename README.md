@@ -95,9 +95,9 @@ the dashboard becomes an instructor, students included.
 
 ## Lab keys
 
-New ids are readable and each starts with the one it belongs to: `pkalathas_01` (instructor), `pkalathas_01_csc2050_01` (course and section), `..._lab_01`, `..._lab_01_quiz_01`. A lab key is those four ids separated by spaces. Older courses keep their ids and their keys work the same way.
+New ids are readable and each starts with the one it belongs to: `pkalathas_4821` (instructor), `pkalathas_4821_csc2050_0937` (course), `..._lab_5502`, `..._quiz_7316`. The numbers are random. A lab key is those four ids separated by spaces. Older courses keep their ids and their keys work the same way.
 
-`POST /student/lab` needs only the key, so it returns the spec and quiz questions of a fully approved lab and nothing else: no expected answers, rubric or uploaded material. The ids can be guessed; that is accepted for the prototype.
+`POST /student/lab` needs only the key, so it returns the spec and quiz questions of a fully approved lab and nothing else: no expected answers, rubric or uploaded material. Random numbers make a key hard to guess, but it still shows the instructor and course names. Encrypting keys is left for a later version.
 
 ## Teacher API keys
 
