@@ -47,7 +47,7 @@ Use "pass" with an empty list when there is nothing that needs a rewrite.
 4. Wording a student could reasonably read two ways
 5. No mix of basic, intermediate and challenge questions
 === checks: rubric ===
-1. A task in the spec, or a skill the quiz tests, that no criterion grades
+1. A task in the spec that no criterion grades
 2. A criterion that grades something the lab never asks for
 3. Criterion weights that are clearly out of proportion to the work, or do not add up to 1
 4. A description too vague for two graders to score the same way

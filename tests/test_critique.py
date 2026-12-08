@@ -172,7 +172,6 @@ def test_quiz_and_rubric_are_each_reviewed_and_rewritten_with_the_draft(client, 
     approve(client, "spec")
     assert generate(client, "quiz")["critique"]["step"] == "quiz"
     assert "The quiz to revise" in llm.writes[-1][1]
-    approve(client, "quiz")
     assert generate(client, "rubric")["critique"]["step"] == "rubric"
     assert "The rubric to revise" in llm.writes[-1][1]
     assert "Rubric (under review)" in llm.reviews[-1]
