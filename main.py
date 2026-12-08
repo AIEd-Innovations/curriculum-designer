@@ -34,6 +34,7 @@ from graphs.generation import build_generation_graph
 from routers.agent_configs import router as agent_config_router
 from routers.curriculum import router as curriculum_router
 from routers.instructor import router as instructor_router
+from routers.student import router as student_router
 from services.agent_config import build_config_store
 from services.llm import LLMAuthError, LLMError, build_llm_client
 from services.storage import build_file_store, build_store
@@ -114,6 +115,7 @@ app.add_middleware(
 app.include_router(curriculum_router)
 app.include_router(instructor_router)
 app.include_router(agent_config_router)
+app.include_router(student_router)
 
 
 # ── Error envelope (contract §97–107) ─────────────────────────────────────────

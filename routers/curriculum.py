@@ -53,6 +53,7 @@ from models.curriculum import (
 from agents.critique import CritiqueAgent, CritiqueReport, critique_once
 import config
 from services import agent_config
+from services.lab_ids import lab_key
 from services.llm_models import SUPPORTED_MODELS, build_client_for_key
 
 # Every route here needs a signed-in instructor (401 without one) while
@@ -688,6 +689,16 @@ async def get_lab(
     user: dict = Depends(current_user),
 ) -> LabMaterial:
     return _owned_lab(request, user, lab_id, course_id)
+
+
+@router.get("/{lab_id}/key")
+async def get_lab_key(
+    lab_id: str, request: Request, course_id: str = CourseId, user: dict = Depends(current_user),
+) -> dict[str, str]:
+    """The key students enter to open this lab. See `routers/student.py`."""
+    _owned_lab(request, user, lab_id, course_id)
+    system = getattr(request.app.state, "system_store", None)
+    return lab_key(course_id, lab_id, system.get_course(course_id) if system else None)
 
 
 @router.get("/{lab_id}/export/lab.pdf")

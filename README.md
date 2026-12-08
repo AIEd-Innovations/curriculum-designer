@@ -34,6 +34,8 @@ Each newly generated spec, quiz and rubric is read by a second agent (`agents/cr
 | GET  | `/me` | The signed-in instructor and the courses they own |
 | POST | `/courses` | Create a course owned by the caller, `{"name": "CSC 580"}` |
 | GET  | `/courses/{course_id}/labs` | The labs in one of the caller's courses |
+| GET  | `/curriculum/{lab_id}/key` | The lab key to give students |
+| POST | `/student/lab` | Open an approved lab with its key, `{"key": "..."}`. No sign-in |
 | GET  | `/curriculum/models` | Models a teacher can pick when using their own API key |
 | POST | `/curriculum/generate` | Generate lab from objectives; preserves any uploaded RAG context |
 | POST | `/curriculum/generate-with-material` | Same as generate, as multipart form with optional PDF `files` (no `material_weight`) |
@@ -90,6 +92,12 @@ Who is who:
 
 Known limitation, accepted for now: any `@calpoly.edu` account that signs in to
 the dashboard becomes an instructor, students included.
+
+## Lab keys
+
+New ids are readable and each starts with the one it belongs to: `pkalathas_01` (instructor), `pkalathas_01_csc2050_01` (course and section), `..._lab_01`, `..._lab_01_quiz_01`. A lab key is those four ids separated by spaces. Older courses keep their ids and their keys work the same way.
+
+`POST /student/lab` needs only the key, so it returns the spec and quiz questions of a fully approved lab and nothing else: no expected answers, rubric or uploaded material. The ids can be guessed; that is accepted for the prototype.
 
 ## Teacher API keys
 
