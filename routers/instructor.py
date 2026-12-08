@@ -6,8 +6,6 @@ and their courses, not about one lab's materials.
 
 from __future__ import annotations
 
-from uuid import uuid4
-
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from auth import current_user, owned_course
@@ -19,6 +17,7 @@ from models.instructor import (
     MeResponse,
     UserOut,
 )
+from services.lab_ids import new_course_id
 from services.system import new_course
 
 router = APIRouter(tags=["instructor"])
@@ -73,8 +72,16 @@ async def create_course(
             },
         )
     system = _system_store(request)
-    course = new_course(name=name, instructor_id=user["id"], course_id=str(uuid4()))
-    system.insert_course(course)
+    for attempt in range(3):
+        course_id = new_course_id(user["email"], user["id"], name, system.list_courses())
+        course = new_course(name=name, instructor_id=user["id"], course_id=course_id)
+        try:
+            system.insert_course(course)
+            break
+        except Exception as exc:
+            # Someone took that id between the read and the write: pick the next one.
+            if type(exc).__name__ != "DuplicateKeyError" or attempt == 2:
+                raise
     return CourseOut(id=course["id"], name=course["name"])
 
 
