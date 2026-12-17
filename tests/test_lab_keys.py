@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+import pytest
+
 from services.lab_ids import lab_key, new_course_id
 
 from tests.test_auth import ALICE, BOB, app, bearer, client  # noqa: F401  (fixtures)
@@ -106,3 +108,86 @@ def test_only_the_owner_can_read_the_key(client):
     course_id, lab_id = _approved_lab(client)
     resp = client.get(f"/curriculum/{lab_id}/key", params={"course_id": course_id}, headers=bearer(BOB))
     assert resp.status_code == 403
+
+
+# ── Lecture material: the files an instructor shares with students ────────────
+
+def _upload(client, course_id, lab_id, name, text, share, who=ALICE):
+    return client.post(
+        f"/curriculum/{lab_id}/upload-material", params={"course_id": course_id}, headers=bearer(who),
+        files={"files": (name, text.encode(), "application/pdf")}, data={"share_with_students": str(share).lower()},
+    )
+
+
+@pytest.fixture
+def pdf_text(monkeypatch):
+    import routers.curriculum as router_module
+
+    monkeypatch.setattr(router_module, "_extract_pdf_text_from_bytes", lambda data, filename: data.decode())
+
+
+def test_a_student_gets_only_the_files_the_instructor_shared(client, pdf_text):
+    course_id, lab_id = _approved_lab(client)
+    assert _upload(client, course_id, lab_id, "notes.pdf", "Pointers hold addresses.", share=True).status_code == 200
+    assert _upload(client, course_id, lab_id, "answer.pdf", "SECRET reference solution", share=False).status_code == 200
+    _approve(client, course_id, lab_id)
+    key = client.get(f"/curriculum/{lab_id}/key", params={"course_id": course_id}, headers=bearer(ALICE)).json()["key"]
+
+    resp = client.post("/student/materials", json={"key": key})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert [f["filename"] for f in body["files"]] == ["notes.pdf"]
+    assert body["files"][0]["text"] == "Pointers hold addresses."
+    assert "SECRET" not in resp.text and body["truncated"] is False
+
+
+def test_nothing_is_shared_until_the_instructor_says_so(client, pdf_text):
+    course_id, lab_id = _approved_lab(client)
+    _upload(client, course_id, lab_id, "answer.pdf", "SECRET", share=False)
+    _approve(client, course_id, lab_id)
+    key = client.get(f"/curriculum/{lab_id}/key", params={"course_id": course_id}, headers=bearer(ALICE)).json()["key"]
+    assert client.post("/student/materials", json={"key": key}).json()["files"] == []
+
+
+def test_lecture_material_needs_the_key_and_an_approved_lab(client, pdf_text):
+    course_id, lab_id = _approved_lab(client)
+    _upload(client, course_id, lab_id, "notes.pdf", "notes", share=True)
+    key = client.get(f"/curriculum/{lab_id}/key", params={"course_id": course_id}, headers=bearer(ALICE)).json()["key"]
+    assert client.post("/student/materials", json={"key": key}).status_code == 409  # not approved yet
+    _approve(client, course_id, lab_id)
+    parts = key.split()
+    parts[2] += "9"
+    assert client.post("/student/materials", json={"key": " ".join(parts)}).status_code == 404
+    assert client.post("/student/materials", json={"key": "one two"}).status_code == 422
+
+
+def test_the_instructor_can_change_what_is_shared_and_only_for_their_own_course(client, pdf_text):
+    course_id, lab_id = _approved_lab(client)
+    _upload(client, course_id, lab_id, "notes.pdf", "notes", share=False)
+    listed = client.get(f"/curriculum/{lab_id}/files", params={"course_id": course_id}, headers=bearer(ALICE)).json()
+    file_id = listed["files"][0]["file_id"]
+    assert listed["files"][0]["share_with_students"] is False
+
+    url = f"/curriculum/{lab_id}/files/{file_id}/sharing"
+    assert client.put(url, params={"course_id": course_id}, headers=bearer(BOB), json={"share_with_students": True}).status_code == 403
+    assert client.put(url, params={"course_id": course_id}, headers=bearer(ALICE), json={"share_with_students": True}).json()["share_with_students"] is True
+    assert client.put(f"/curriculum/{lab_id}/files/nope/sharing", params={"course_id": course_id}, headers=bearer(ALICE),
+                      json={"share_with_students": True}).status_code == 404
+
+    _approve(client, course_id, lab_id)
+    key = client.get(f"/curriculum/{lab_id}/key", params={"course_id": course_id}, headers=bearer(ALICE)).json()["key"]
+    assert len(client.post("/student/materials", json={"key": key}).json()["files"]) == 1
+    client.put(url, params={"course_id": course_id}, headers=bearer(ALICE), json={"share_with_students": False})
+    assert client.post("/student/materials", json={"key": key}).json()["files"] == []
+
+
+def test_a_very_long_shared_file_is_cut_and_marked(client, pdf_text, monkeypatch):
+    import routers.student as student
+
+    monkeypatch.setattr(student, "MAX_LECTURE_CHARS", 10)
+    course_id, lab_id = _approved_lab(client)
+    _upload(client, course_id, lab_id, "long.pdf", "0123456789ABCDEF", share=True)
+    _approve(client, course_id, lab_id)
+    key = client.get(f"/curriculum/{lab_id}/key", params={"course_id": course_id}, headers=bearer(ALICE)).json()["key"]
+    body = client.post("/student/materials", json={"key": key}).json()
+    assert body["files"][0]["text"] == "0123456789" and body["truncated"] is True

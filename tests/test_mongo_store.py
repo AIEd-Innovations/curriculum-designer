@@ -153,6 +153,19 @@ def test_files_round_trip_and_list_in_upload_order(files):
     assert files.get("f1").extracted_text == "alpha"
 
 
+def test_the_sharing_flag_is_stored_only_when_set(files, client):
+    """A database whose validator predates the flag must still accept ordinary uploads."""
+    plain, shared = make_file("f1", "a.pdf", "alpha"), make_file("f2", "b.pdf", "beta")
+    shared.share_with_students = True
+    files.add(plain)
+    files.add(shared)
+    raw = client["aied_test"]["lab_files"]
+    assert "share_with_students" not in raw.find_one({"file_id": "f1"})
+    assert raw.find_one({"file_id": "f2"})["share_with_students"] is True
+    assert files.get("f1").share_with_students is False
+    assert files.get("f2").share_with_students is True
+
+
 def test_merged_text_from_mongo(files):
     files.add(make_file("f1", "a.pdf", "alpha"))
     files.add(make_file("f2", "notes.txt", "be strict", kind="instructions"))

@@ -178,6 +178,10 @@ LAB_FILE_SCHEMA: dict[str, Any] = {
         },
         "extracted_text": {"bsonType": "string"},
         "char_count": {"bsonType": "int", "minimum": 0},
+        "share_with_students": {
+            "bsonType": "bool",
+            "description": "Optional, absent means false. True: students who open the lab can read this file's text (lecture material)",
+        },
     },
 }
 

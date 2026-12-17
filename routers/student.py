@@ -50,9 +50,8 @@ def _error(status: int, code: str, message: str) -> HTTPException:
     )
 
 
-@router.post("/lab", response_model=StudentLab)
-async def open_lab(body: LabKeyRequest, request: Request) -> StudentLab:
-    """The lab a key names. A POST so that keys stay out of URLs and access logs."""
+def _approved_lab(body: LabKeyRequest, request: Request):
+    """The approved lab a key names, with the key's four parts. Same errors for every student route."""
     parts = body.key.split()
     if len(parts) != 4:
         raise _error(422, "BAD_LAB_KEY", "A lab key has four parts. Paste the whole key.")
@@ -65,6 +64,14 @@ async def open_lab(body: LabKeyRequest, request: Request) -> StudentLab:
         raise _error(404, "LAB_NOT_FOUND", "No lab matches that key. Check it with your instructor.")
     if material.approval_status != "approved":
         raise _error(409, "LAB_NOT_APPROVED", "Your instructor has not finished approving this lab yet.")
+    return material, parts
+
+
+@router.post("/lab", response_model=StudentLab)
+async def open_lab(body: LabKeyRequest, request: Request) -> StudentLab:
+    """The lab a key names. A POST so that keys stay out of URLs and access logs."""
+    material, parts = _approved_lab(body, request)
+    course_id, lab_id = parts[1], parts[2]
     return StudentLab(
         course_id=course_id,
         lab_id=lab_id,
@@ -82,3 +89,48 @@ async def open_lab(body: LabKeyRequest, request: Request) -> StudentLab:
             for q in material.quiz
         ],
     )
+
+
+class LectureFile(BaseModel):
+    file_id: str
+    filename: str
+    text: str
+
+
+class LectureMaterial(BaseModel):
+    lab_id: str
+    files: list[LectureFile]
+    truncated: bool = False
+
+
+# A lecture PDF can run to hundreds of pages. The student's browser searches this text locally, so the cap is
+# generous, but a runaway upload must not become a runaway download.
+MAX_LECTURE_CHARS = 600_000
+
+
+@router.post("/materials", response_model=LectureMaterial)
+async def lecture_material(body: LabKeyRequest, request: Request) -> LectureMaterial:
+    """The text of the files the instructor shared with this lab's students, and only those.
+
+    Same key and same approval check as `/student/lab`. Files the instructor did not share (a
+    reference solution, private notes) are never returned.
+    """
+    material, parts = _approved_lab(body, request)
+    course_id, lab_id = parts[1], parts[2]
+    shared = [
+        f for f in request.app.state.file_store.list_for_lab(lab_id, course_id, kind="material")
+        if f.share_with_students
+    ]
+    files: list[LectureFile] = []
+    used = 0
+    truncated = False
+    for f in shared:
+        room = MAX_LECTURE_CHARS - used
+        if room <= 0:
+            truncated = True
+            break
+        text = f.extracted_text[:room]
+        truncated = truncated or len(text) < len(f.extracted_text)
+        used += len(text)
+        files.append(LectureFile(file_id=f.file_id, filename=f.filename, text=text))
+    return LectureMaterial(lab_id=lab_id, files=files, truncated=truncated)

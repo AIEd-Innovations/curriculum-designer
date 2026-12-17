@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import pypdf
+from pydantic import BaseModel
 from fastapi import (
     APIRouter,
     Depends,
@@ -430,6 +431,7 @@ async def _persist_uploaded_files(
     course_id: str,
     uploaded_by: str | None = None,
     kind: str = "material",
+    share_with_students: bool = False,
 ) -> list[LabFile]:
     """Record each upload in `lab_files` and return the stored documents.
 
@@ -455,6 +457,7 @@ async def _persist_uploaded_files(
             content_type=uploaded.content_type or "application/pdf",
             size_bytes=len(data),
             kind=kind,
+            share_with_students=share_with_students,
             uploaded_by=uploaded_by,
             uploaded_at=now,
             storage_key=build_storage_key(course_id, lab_id, file_id, filename),
@@ -737,10 +740,15 @@ async def upload_material(
     request: Request,
     file: UploadFile | None = File(None),
     files: list[UploadFile] | None = File(None),
+    share_with_students: bool = Form(False),
     course_id: str = CourseId,
     user: dict = Depends(current_user),
 ) -> UploadAckResponse:
     """Upload PDFs to use as RAG context for generation.
+
+    With `share_with_students` the files are lecture material: students who open the lab with its
+    key can read their text (`POST /student/materials`). Without it only the instructor and the
+    agents see them.
 
     Works before the lab is generated, which is the usual order: the files are kept against
     the lab id and the first generation reads them. Once the lab exists, its
@@ -770,6 +778,7 @@ async def upload_material(
         course_id=course_id,
         uploaded_by=_actor(user),
         kind="material",
+        share_with_students=share_with_students,
     )
 
     # material_content is derived: every "material" file attached to this lab,
@@ -836,6 +845,34 @@ async def list_files(
         files=[LabFileSummary.from_file(f) for f in files],
         total_chars=sum(f.char_count for f in files),
     )
+
+
+class SharingRequest(BaseModel):
+    share_with_students: bool
+
+
+@router.put("/{lab_id}/files/{file_id}/sharing", response_model=LabFileSummary)
+async def set_file_sharing(
+    lab_id: str,
+    file_id: str,
+    body: SharingRequest,
+    request: Request,
+    course_id: str = CourseId,
+    user: dict = Depends(current_user),
+) -> LabFileSummary:
+    """Share a file with the students of this lab as lecture material, or stop sharing it."""
+    owned_course(request, user, course_id)
+    file_store = request.app.state.file_store
+    existing = file_store.get(file_id)
+    if existing is None or existing.lab_id != lab_id or existing.course_id != course_id:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": {"code": "FILE_NOT_FOUND", "message": f"No file '{file_id}' on lab '{lab_id}'",
+                              "agent": "curriculum-designer"}},
+        )
+    existing.share_with_students = body.share_with_students
+    file_store.add(existing)
+    return LabFileSummary.from_file(existing)
 
 
 @router.delete("/{lab_id}/files/{file_id}", response_model=DeleteFileResponse)
