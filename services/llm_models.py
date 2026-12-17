@@ -6,6 +6,7 @@ so the instructor UI can offer one dropdown for both agents.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Literal
 
@@ -37,6 +38,12 @@ SUPPORTED_MODELS: dict[str, Model] = {
 }
 
 
+VENDORS = ("anthropic", "openai", "gemini")
+
+# A model name the teacher typed is sent to the vendor's API, so keep it plain.
+MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}")
+
+
 def _chat_model(model: Model, api_key: str, temperature: float | None = None):
     """Build the LangChain chat model for one vendor.
 
@@ -62,9 +69,13 @@ def _chat_model(model: Model, api_key: str, temperature: float | None = None):
         ) from None
 
 
-def build_client_for_key(model_id: str, api_key: str) -> ChatLLMClient:
-    """A client that calls `model_id` with the teacher's own key."""
-    model = SUPPORTED_MODELS[model_id]
+def build_client_for_key(model_id: str, api_key: str, vendor: Vendor | None = None) -> ChatLLMClient:
+    """A client that calls `model_id` with the teacher's own key.
+
+    A model that is not in SUPPORTED_MODELS needs `vendor`, which says whose API the name belongs to.
+    The vendor's API reports an error if the name does not exist.
+    """
+    model = SUPPORTED_MODELS.get(model_id) or Model(model_id, vendor, model_id)  # type: ignore[arg-type]
     # Claude 5.5 rejects a temperature, so "auto" sends it none.
     auto = None if model.vendor == "anthropic" else 0.3
     return ChatLLMClient(

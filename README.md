@@ -106,7 +106,8 @@ Any endpoint that calls the model (`generate`, `generate-with-material`, `reques
 | Header | Meaning |
 |---|---|
 | `X-LLM-API-Key` | The teacher's key for the vendor of the chosen model |
-| `X-LLM-Model` | A model id from `GET /curriculum/models` (required whenever a key is sent) |
+| `X-LLM-Model` | A model id from `GET /curriculum/models`, or any model name the vendor offers (required whenever a key is sent) |
+| `X-LLM-Vendor` | `anthropic`, `openai` or `gemini`. Needed for a model name that is not in the list, so the server knows whose API it belongs to |
 
 The key is used for that request only. It is never stored or logged, and it is scrubbed from error messages. Without the headers the server's own backend (`LLM_BACKEND`, Azure by default) is used. A key the vendor rejects returns `401` (`LLM_KEY_REJECTED`); any other model failure returns `502` (`LLM_ERROR`). The model list matches the assessment agent's.
 
