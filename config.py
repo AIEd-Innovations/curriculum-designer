@@ -41,6 +41,16 @@ class Settings(BaseSettings):
     auth_ms_tenant_id: str = "1b0d02db-fc9e-4495-9537-1d379cca2ae7"
     auth_allowed_email_domain: str = "calpoly.edu"
 
+    # ── Roles (see auth.py) ──────────────────────────────────────────────────
+    # Off: anyone who signs in is an instructor, as before. On: only users whose
+    # `users.role` is instructor or admin may use the dashboard's endpoints, and a
+    # new user starts as a student unless listed below. Turn it on once the
+    # instructors who already use the tool are in `users` or in INSTRUCTOR_EMAILS.
+    enforce_roles: bool = False
+    # Comma-separated emails that become admin / instructor at their first sign-in.
+    admin_emails: str = ""
+    instructor_emails: str = ""
+
     # ── Storage ───────────────────────────────────────────────────────────────
     # "memory" = dict, lost on restart.  "mongo" = MongoDB (see docs/data-model.md).
     storage_backend: str = "memory"

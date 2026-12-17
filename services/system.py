@@ -55,6 +55,18 @@ class MemorySystemStore:
     def list_users(self) -> list[dict]:
         return list(self._users.values())
 
+    def update_user_sso_subject(self, user_id: str, sso_subject: str) -> None:
+        with self._lock:
+            if user_id in self._users:
+                self._users[user_id]["sso_subject"] = sso_subject
+
+    def update_user_role(self, user_id: str, role: str) -> None:
+        if role not in ("admin", "instructor", "student"):
+            raise ValueError(f"unknown role {role!r}")
+        with self._lock:
+            if user_id in self._users:
+                self._users[user_id]["role"] = role
+
     # ----------------------------------------------------------- courses
     def insert_course(self, item: dict) -> None:
         with self._lock:

@@ -90,8 +90,28 @@ Who is who:
   user's email. What the browser sends in those fields is ignored while sign-in
   is on.
 
-Known limitation, accepted for now: any `@calpoly.edu` account that signs in to
-the dashboard becomes an instructor, students included.
+### Roles
+
+By default any `@calpoly.edu` account that signs in to the dashboard becomes an
+instructor, students included. Set `ENFORCE_ROLES=true` to change that:
+
+| Setting | Meaning |
+|---|---|
+| `ENFORCE_ROLES` | `true` turns role checks on (default `false`) |
+| `ADMIN_EMAILS` | Comma-separated emails that become `admin` at their first sign-in (and are made `admin` again if they were changed) |
+| `INSTRUCTOR_EMAILS` | Comma-separated emails that become `instructor` at their first sign-in |
+
+With roles on, a new user is a `student` unless listed. A student can sign in and `GET /me` (which now
+returns their `role`), but every other dashboard endpoint answers `403 NOT_AN_INSTRUCTOR`. An admin gives
+access with `PUT /admin/users/role` (`{"email": "...", "role": "instructor"}`); the person can be added
+before they have signed in, and the row is matched to their account at their first sign-in. An admin cannot
+change their own role. Course ownership is still checked on top of the role.
+
+**Before turning it on**, make sure every instructor who already uses the tool has `instructor` (or
+`admin`) in `users.role`, or is in `INSTRUCTOR_EMAILS`. Rows created while roles were off say `instructor`
+for everyone, students included, so review them first. Changing a role in the shared database needs
+`aied-db` with `update_user_role` (databases#8); until the pin is bumped, the endpoint answers `503`.
+The Assessment Agent reads the same `users.role` with the same `ENFORCE_ROLES` setting.
 
 ## Lab keys
 
