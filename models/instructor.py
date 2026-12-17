@@ -16,6 +16,12 @@ class UserOut(BaseModel):
     id: str
     email: str
     name: str = ""
+    role: str = "instructor"
+
+
+class SetRoleRequest(BaseModel):
+    email: str
+    role: str
 
 
 class CourseOut(BaseModel):

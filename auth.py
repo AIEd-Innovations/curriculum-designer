@@ -101,19 +101,74 @@ def require_instructor(authorization: str | None = Header(None)) -> Instructor |
         raise HTTPException(401, str(exc), headers={"WWW-Authenticate": "Bearer"})
 
 
+# ── Roles ─────────────────────────────────────────────────────────────────────
+
+INSTRUCTOR_ROLES = ("instructor", "admin")
+
+
+def _listed(value: str) -> set[str]:
+    return {e.strip().lower() for e in (value or "").split(",") if e.strip()}
+
+
+def starting_role(email: str) -> str:
+    """The role a new user gets at first sign-in.
+
+    While roles are not enforced everyone who signs in is an instructor, as before.
+    Once they are, a new user is a student unless an admin listed them.
+    """
+    if not settings.enforce_roles:
+        return "instructor"
+    email = (email or "").strip().lower()
+    if email in _listed(settings.admin_emails):
+        return "admin"
+    if email in _listed(settings.instructor_emails):
+        return "instructor"
+    return "student"
+
+
 # ── The caller's row in `users` ───────────────────────────────────────────────
 
-def current_user(
+def signed_in_user(
     request: Request,
     instructor: Instructor | None = Depends(require_instructor),
 ) -> dict:
-    """The signed-in instructor's `users` row, created on first sign-in.
+    """The signed-in person's `users` row, created on first sign-in, whatever their role.
 
-    Anyone who signs in through the instructor dashboard is an instructor
-    (issue #16): the student UI has its own sign-in. With sign-in off this is
-    the fixed `DEV_INSTRUCTOR`, so `/me` still works locally.
+    `/me` uses this so the dashboard can tell a student that this is the instructor
+    tool. With sign-in off this is the fixed `DEV_INSTRUCTOR`, so `/me` works locally.
     """
     return upsert_instructor(request, instructor or DEV_INSTRUCTOR)
+
+
+def current_user(user: dict = Depends(signed_in_user)) -> dict:
+    """An instructor's `users` row. 403 for anyone else once roles are enforced (issue #16).
+
+    Every endpoint of the dashboard depends on this, so one check covers them all.
+    Ownership of the course is still checked separately by `owned_course`.
+    """
+    if auth_enabled() and settings.enforce_roles and user.get("role") not in INSTRUCTOR_ROLES:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "error": {
+                    "code": "NOT_AN_INSTRUCTOR",
+                    "message": "This tool is for instructors. Ask an administrator to give your account instructor access.",
+                    "agent": "curriculum-designer",
+                }
+            },
+        )
+    return user
+
+
+def current_admin(user: dict = Depends(signed_in_user)) -> dict:
+    """An admin's row. With sign-in off (local dev and tests) anyone may act as one."""
+    if auth_enabled() and user.get("role") != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail={"error": {"code": "NOT_AN_ADMIN", "message": "Only an administrator can do this.",
+                              "agent": "curriculum-designer"}},
+        )
+    return user
 
 
 def upsert_instructor(request: Request, instructor: Instructor) -> dict:
@@ -124,7 +179,19 @@ def upsert_instructor(request: Request, instructor: Instructor) -> dict:
                 "role": "instructor"}
 
     existing = system.get_user_by_sso_subject(instructor.oid)
+    if existing is None:
+        # An admin may have added this person by email before their first sign-in.
+        invited = system.get_user_by_email(instructor.email)
+        if invited is not None and not invited.get("sso_subject"):
+            system.update_user_sso_subject(invited["id"], instructor.oid)
+            existing = system.get_user_by_sso_subject(instructor.oid) or invited
     if existing is not None:
+        # Whoever is listed as an admin stays one, so the list can rescue a lost admin account.
+        if (settings.enforce_roles and existing.get("role") != "admin"
+                and instructor.email in _listed(settings.admin_emails)
+                and hasattr(system, "update_user_role")):
+            system.update_user_role(existing["id"], "admin")
+            existing = system.get_user_by_sso_subject(instructor.oid) or existing
         return existing
 
     user = {
@@ -132,7 +199,7 @@ def upsert_instructor(request: Request, instructor: Instructor) -> dict:
         "email": instructor.email,
         "name": instructor.name,
         "sso_subject": instructor.oid,
-        "role": "instructor",
+        "role": starting_role(instructor.email),
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     system.insert_user(user)

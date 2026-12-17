@@ -6,15 +6,19 @@ and their courses, not about one lab's materials.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+from uuid import uuid4
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from auth import current_user, owned_course
+from auth import current_admin, current_user, owned_course, signed_in_user
 from models.instructor import (
     CourseOut,
     CreateCourseRequest,
     LabListResponse,
     LabSummary,
     MeResponse,
+    SetRoleRequest,
     UserOut,
 )
 from services.lab_ids import new_course_id
@@ -40,7 +44,7 @@ def _system_store(request: Request):
 
 
 @router.get("/me", response_model=MeResponse)
-async def me(request: Request, user: dict = Depends(current_user)) -> MeResponse:
+async def me(request: Request, user: dict = Depends(signed_in_user)) -> MeResponse:
     """The signed-in instructor and the courses they own.
 
     First sign-in creates the user; a brand new instructor gets an empty
@@ -49,9 +53,45 @@ async def me(request: Request, user: dict = Depends(current_user)) -> MeResponse
     system = _system_store(request)
     courses = system.list_courses(instructor_id=user["id"])
     return MeResponse(
-        user=UserOut(id=user["id"], email=user["email"], name=user.get("name") or ""),
+        user=UserOut(id=user["id"], email=user["email"], name=user.get("name") or "", role=user.get("role") or "instructor"),
         courses=[CourseOut(id=c["id"], name=c["name"]) for c in courses],
     )
+
+
+@router.put("/admin/users/role", response_model=UserOut)
+async def set_user_role(body: SetRoleRequest, request: Request, admin: dict = Depends(current_admin)) -> UserOut:
+    """Give someone a role, by email. Admin only.
+
+    The person does not need to have signed in yet: an admin can add an instructor
+    first, and the row is matched to their Microsoft account at their first sign-in.
+    An admin cannot change their own role, so the last admin cannot lock everyone out.
+    """
+    email = body.email.strip().lower()
+    role = body.role.strip().lower()
+    if role not in ("admin", "instructor", "student"):
+        raise HTTPException(status_code=422, detail={"error": {
+            "code": "BAD_ROLE", "message": "The role must be admin, instructor or student.", "agent": "curriculum-designer"}})
+    if "@" not in email:
+        raise HTTPException(status_code=422, detail={"error": {
+            "code": "BAD_EMAIL", "message": "Enter the person's email address.", "agent": "curriculum-designer"}})
+    system = _system_store(request)
+    if not hasattr(system, "update_user_role"):
+        raise HTTPException(status_code=503, detail={"error": {
+            "code": "ROLE_CHANGE_UNAVAILABLE",
+            "message": "This server's shared-database package is too old to change roles. Update aied-db.",
+            "agent": "curriculum-designer"}})
+    target = system.get_user_by_email(email)
+    if target is None:
+        target = {"id": str(uuid4()), "email": email, "name": "", "sso_subject": None, "role": role,
+                  "created_at": datetime.now(timezone.utc).isoformat()}
+        system.insert_user(target)
+    else:
+        if target["id"] == admin["id"] and role != target.get("role"):
+            raise HTTPException(status_code=400, detail={"error": {
+                "code": "OWN_ROLE", "message": "You cannot change your own role.", "agent": "curriculum-designer"}})
+        system.update_user_role(target["id"], role)
+    updated = system.get_user_by_email(email) or {**target, "role": role}
+    return UserOut(id=updated["id"], email=updated["email"], name=updated.get("name") or "", role=updated["role"])
 
 
 @router.post("/courses", response_model=CourseOut, status_code=201)
