@@ -54,7 +54,7 @@ from agents.critique import CritiqueAgent, CritiqueReport, critique_once
 import config
 from services import agent_config
 from services.lab_ids import lab_key
-from services.llm_models import SUPPORTED_MODELS, build_client_for_key
+from services.llm_models import MODEL_NAME, SUPPORTED_MODELS, VENDORS, build_client_for_key
 
 # Every route here needs a signed-in instructor (401 without one) while
 # AUTH_MS_CLIENT_ID is set; `/health` and `/` in main.py stay open. Routes that
@@ -480,8 +480,10 @@ def _llm_for(request: Request):
     """The model client for this request.
 
     With an `X-LLM-API-Key` header the call uses the teacher's own key and the
-    model named in `X-LLM-Model`. The key lives only for this request: it is
-    never stored or logged. Without one, the server's default client is used.
+    model named in `X-LLM-Model`. A model that is not in the built-in list is used
+    when `X-LLM-Vendor` says whose API it belongs to. The key lives only for this
+    request: it is never stored or logged. Without one, the server's default client
+    is used.
     """
     api_key = (request.headers.get("X-LLM-API-Key") or "").strip()
     if not api_key:
@@ -491,12 +493,28 @@ def _llm_for(request: Request):
         raise _bad_llm_request(
             "MODEL_REQUIRED", "X-LLM-Model is required when X-LLM-API-Key is sent."
         )
-    if model_id not in SUPPORTED_MODELS:
+    vendor = (request.headers.get("X-LLM-Vendor") or "").strip().lower()
+    if vendor and vendor not in VENDORS:
+        raise _bad_llm_request(
+            "UNSUPPORTED_VENDOR", f"Unsupported vendor '{vendor}'. Use one of: {', '.join(VENDORS)}."
+        )
+    listed = SUPPORTED_MODELS.get(model_id)
+    if listed:
+        if vendor and vendor != listed.vendor:
+            raise _bad_llm_request(
+                "VENDOR_MISMATCH", f"{model_id} is a {listed.vendor} model, not {vendor}."
+            )
+        return build_client_for_key(model_id, api_key)
+    if not vendor:
         raise _bad_llm_request(
             "UNSUPPORTED_MODEL",
-            f"Unsupported model '{model_id}'. See GET /curriculum/models.",
+            f"Unsupported model '{model_id}'. See GET /curriculum/models, or send X-LLM-Vendor to use another name.",
         )
-    return build_client_for_key(model_id, api_key)
+    if not MODEL_NAME.fullmatch(model_id):
+        raise _bad_llm_request(
+            "BAD_MODEL_NAME", "A model name uses letters, numbers and . _ : / - only, up to 80 characters."
+        )
+    return build_client_for_key(model_id, api_key, vendor=vendor)
 
 
 @router.get("/models")

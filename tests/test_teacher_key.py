@@ -72,8 +72,8 @@ class FakeClient:
 def use_fake(monkeypatch, fake: FakeClient) -> list[tuple[str, str]]:
     built: list[tuple[str, str]] = []
 
-    def build(model_id: str, api_key: str):
-        built.append((model_id, api_key))
+    def build(model_id: str, api_key: str, vendor: str | None = None):
+        built.append((model_id, api_key) if vendor is None else (model_id, api_key, vendor))
         return fake
 
     monkeypatch.setattr("routers.curriculum.build_client_for_key", build)
@@ -120,6 +120,45 @@ def test_unknown_model_is_rejected(client):
     assert r.status_code == 400
     assert r.json()["error"]["code"] == "UNSUPPORTED_MODEL"
     assert KEY not in r.text
+
+
+def test_a_typed_model_name_is_used_with_its_vendor(client, monkeypatch):
+    fake = FakeClient()
+    built = use_fake(monkeypatch, fake)
+    r = client.post(
+        "/curriculum/lab4/check-typos",
+        headers={"X-LLM-API-Key": KEY, "X-LLM-Model": "gpt-7-new", "X-LLM-Vendor": "openai"},
+    )
+    assert r.status_code == 200
+    assert built == [("gpt-7-new", KEY, "openai")]
+
+
+def test_a_listed_model_ignores_a_matching_vendor(client, monkeypatch):
+    built = use_fake(monkeypatch, FakeClient())
+    r = client.post(
+        "/curriculum/lab4/check-typos",
+        headers={"X-LLM-API-Key": KEY, "X-LLM-Model": "claude-sonnet-5-5", "X-LLM-Vendor": "anthropic"},
+    )
+    assert r.status_code == 200
+    assert built == [("claude-sonnet-5-5", KEY)]
+
+
+@pytest.mark.parametrize("model, vendor, code", [
+    ("gpt-7-new", "mistral", "UNSUPPORTED_VENDOR"),
+    ("claude-sonnet-5-5", "openai", "VENDOR_MISMATCH"),
+    ("bad name!", "openai", "BAD_MODEL_NAME"),
+    ("gpt-7-new", "", "UNSUPPORTED_MODEL"),
+])
+def test_bad_model_or_vendor_is_400_without_echoing_the_key(client, monkeypatch, model, vendor, code):
+    built = use_fake(monkeypatch, FakeClient())
+    headers = {"X-LLM-API-Key": KEY, "X-LLM-Model": model}
+    if vendor:
+        headers["X-LLM-Vendor"] = vendor
+    r = client.post("/curriculum/lab4/check-typos", headers=headers)
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == code
+    assert KEY not in r.text
+    assert built == []
 
 
 def test_a_key_the_vendor_rejects_returns_401_without_echoing_it(client, monkeypatch):
