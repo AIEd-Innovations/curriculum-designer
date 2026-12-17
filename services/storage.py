@@ -228,9 +228,12 @@ class MongoFileStore(LabFileStore):
         return LabFile(**doc)
 
     def add(self, file: LabFile) -> None:
-        self._files.replace_one(
-            {"file_id": file.file_id}, file.model_dump(mode="python"), upsert=True
-        )
+        document = file.model_dump(mode="python")
+        # Leave the flag out unless it is set, so a database whose validator does not know it yet
+        # (see `share_with_students` in the lab_files schema) still accepts every ordinary upload.
+        if not document.get("share_with_students"):
+            document.pop("share_with_students", None)
+        self._files.replace_one({"file_id": file.file_id}, document, upsert=True)
 
     def get(self, file_id: str) -> LabFile | None:
         return self._from_document(self._files.find_one({"file_id": file_id}))

@@ -44,6 +44,11 @@ class LabFile(BaseModel):
     extracted_text: str = ""
     char_count: int = 0
 
+    # Two buckets of material. False (the default): only the instructor and the agents see it, as a
+    # reference solution or notes would be. True: lecture material, which a student who opens the lab with
+    # its key can read. Both kinds still feed generation and grading.
+    share_with_students: bool = False
+
 
 class LabFileSummary(BaseModel):
     """What the instructor UI needs to render a file row — no text payload."""
@@ -56,6 +61,7 @@ class LabFileSummary(BaseModel):
     uploaded_by: str | None
     uploaded_at: datetime
     char_count: int
+    share_with_students: bool = False
 
     @classmethod
     def from_file(cls, file: LabFile) -> "LabFileSummary":
@@ -68,6 +74,7 @@ class LabFileSummary(BaseModel):
             uploaded_by=file.uploaded_by,
             uploaded_at=file.uploaded_at,
             char_count=file.char_count,
+            share_with_students=file.share_with_students,
         )
 
 
