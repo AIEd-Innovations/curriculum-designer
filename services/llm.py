@@ -71,6 +71,11 @@ class ChatLLMClient:
     Azure OpenAI, OpenAI, Anthropic or Gemini.
     """
 
+    # Who is answering, for the lab's generation history. Set by whoever builds the client.
+    model_id = "unknown"
+    vendor = "unknown"
+    key_source = "server"
+
     def __init__(self, chat_model, secret: str = "", rebuild=None, auto_temperature: float | None = None) -> None:
         """`rebuild(temperature)` makes the model with that temperature, or none for None; without
         it `chat_model` is used as it is. `auto_temperature` is what "auto" sends."""
@@ -231,6 +236,9 @@ class AzureLLMClient(ChatLLMClient):
             )
 
         super().__init__(build(0.3), rebuild=build, auto_temperature=0.3)
+        self.model_id = settings.azure_openai_deployment_name
+        self.vendor = "azure-openai"
+        self.key_source = "server"
 
 
 class MockLLMClient:
@@ -239,6 +247,10 @@ class MockLLMClient:
     Activated when LLM_BACKEND=mock in the environment.
     Returns predictable data so all endpoints can be exercised end-to-end.
     """
+
+    model_id = "mock"
+    vendor = "mock"
+    key_source = "mock"
 
     async def complete(self, system_prompt: str, user_content: str) -> str:
         # Only the critique agent asks this of the mock: stub work always passes.

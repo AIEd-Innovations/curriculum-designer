@@ -96,6 +96,24 @@ FEEDBACK_ENTRY_SCHEMA: dict[str, Any] = {
 
 # ── Collections ──────────────────────────────────────────────────────────────
 
+GENERATION_RECORD_SCHEMA: dict[str, Any] = {
+    "bsonType": "object",
+    "required": ["at", "action", "model", "vendor", "key_source", "agent_files_sha256"],
+    "additionalProperties": False,
+    "properties": {
+        "at": {"bsonType": "date"},
+        "action": {"bsonType": "string"},
+        "model": {"bsonType": "string"},
+        "vendor": {"bsonType": "string"},
+        "key_source": {"enum": ["teacher", "server", "mock"]},
+        "agent_files_sha256": {"bsonType": "string"},
+        "agent_instructions_sha256": {"bsonType": _nullable("string")},
+        "material_sha256": {"bsonType": _nullable("string")},
+        "feedback": {"bsonType": _nullable("string")},
+        "version": {"bsonType": _nullable("int")},
+    },
+}
+
 LAB_SCHEMA: dict[str, Any] = {
     "bsonType": "object",
     "required": [
@@ -139,6 +157,7 @@ LAB_SCHEMA: dict[str, Any] = {
         "quiz_status": {"enum": APPROVAL_STATUSES},
         "rubric_status": {"enum": APPROVAL_STATUSES},
         "feedback_history": {"bsonType": "array", "items": FEEDBACK_ENTRY_SCHEMA},
+        "generation_history": {"bsonType": "array", "items": GENERATION_RECORD_SCHEMA},
         "version": {"bsonType": "int", "minimum": 1},
         "generated_at": {"bsonType": "date"},
         "last_updated": {"bsonType": "date"},

@@ -68,6 +68,23 @@ class FeedbackEntry(BaseModel):
     step: Literal["spec", "quiz", "rubric", "all"] = "all"
 
 
+class GenerationRecord(BaseModel):
+    """What produced one version of a lab's text: the model, the instructions and the prompt files in force.
+
+    Hashes, not copies: the instructions and the material are stored on the lab itself, so a hash says
+    whether they have changed since. No key and no student data is ever recorded."""
+    at: datetime
+    action: str                    # "generate", "generate-with-material", "request-changes" or "step:spec|quiz|rubric"
+    model: str                     # the model id, or the Azure deployment name
+    vendor: str                    # "anthropic", "openai", "gemini", "azure-openai" or "mock"
+    key_source: Literal["teacher", "server", "mock"]
+    agent_files_sha256: str        # the curriculum agent file (built-in or the course's edited copy)
+    agent_instructions_sha256: str | None = None
+    material_sha256: str | None = None
+    feedback: str | None = None    # the instructor feedback this run addressed, if any
+    version: int | None = None     # the lab version this run produced
+
+
 # ── Lab material (canonical curriculum object) ────────────────────────────────
 
 class LabMaterial(BaseModel):
@@ -96,6 +113,8 @@ class LabMaterial(BaseModel):
     quiz_status: ApprovalStatus = "pending"
     rubric_status: ApprovalStatus = "pending"
     feedback_history: list[FeedbackEntry] = Field(default_factory=list)
+    # Which model and files produced each generation. Older labs have none.
+    generation_history: list[GenerationRecord] = Field(default_factory=list)
 
     # Versioning — bumped on every regeneration triggered by request-changes
     version: int = 1

@@ -114,6 +114,11 @@ def activate(overrides: dict[str, str]) -> None:
     _active.set(dict(overrides))
 
 
+def in_force(agent: str) -> str:
+    """The full text of the agent's file for the current request: the course's edited copy, else the built-in one."""
+    return _active.get().get(agent) or default_text(agent)
+
+
 def section(agent: str, name: str, **values: object) -> str:
     text = _active.get().get(agent)
     body = parse(text).get(name) if text else None
