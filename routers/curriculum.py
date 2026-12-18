@@ -1,7 +1,7 @@
 """
 Curriculum Designer routes — INTERFACE_CONTRACT.md §458–554.
 
-Stage B: LLM generation via LangGraph + Azure OpenAI.
+Stage B: LLM generation pipeline + Azure OpenAI.
 Adds upload-material and upload-instructions endpoints for RAG context.
 """
 

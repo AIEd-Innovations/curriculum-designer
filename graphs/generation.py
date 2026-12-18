@@ -1,10 +1,14 @@
 """
-LangGraph generation pipeline for the Curriculum Designer.
+Generation pipeline for the Curriculum Designer.
 
 Flow:
     spec_generator → quiz_generator → rubric_generator → self_review
                                 ↑           (conditional retry, max 1)
                          prepare_retry ←────────────────────────────┘
+
+This used to be a LangGraph graph. The flow is a straight line with one retry, so it is now a plain
+async function with the same entry point (`graph.ainvoke(state)` returns the final state), and the
+LangGraph dependency is gone. The old graph builder is kept, commented out, at the bottom of the file.
 
 The llm_client is injected via the initial state dict so that MockLLMClient
 can be swapped in for tests without any global state.
@@ -14,8 +18,6 @@ from __future__ import annotations
 
 import logging
 from typing import Any, List, Optional, TypedDict
-
-from langgraph.graph import StateGraph, END
 
 from models.curriculum import GenerateRequest, QuizQuestion, Rubric
 
@@ -111,36 +113,51 @@ async def prepare_retry_node(state: GenerationState) -> dict:
 
 # ── Conditional edge ──────────────────────────────────────────────────────────
 
+END = "__end__"
+
+
 def should_retry(state: GenerationState) -> str:
     if state.get("self_review_notes") and state.get("retry_count", 0) < 1:
         return "prepare_retry"
     return END
 
 
-# ── Graph factory ─────────────────────────────────────────────────────────────
+# ── Pipeline ──────────────────────────────────────────────────────────────────
 
-def build_generation_graph():
-    """Build and compile the LangGraph generation pipeline.
+class GenerationPipeline:
+    """Runs the nodes in order; `ainvoke` takes and returns a GenerationState dict, as the graph did."""
 
-    Returns a compiled graph whose ainvoke() accepts a GenerationState dict.
-    """
-    builder = StateGraph(GenerationState)
+    async def ainvoke(self, state: GenerationState) -> GenerationState:
+        state = dict(state)   # like the graph, never change the caller's dict
+        state.update(await spec_generator_node(state))
+        while True:
+            state.update(await quiz_generator_node(state))
+            state.update(await rubric_generator_node(state))
+            state.update(await self_review_node(state))
+            if should_retry(state) == END:
+                return state
+            state.update(await prepare_retry_node(state))
 
-    builder.add_node("spec_generator", spec_generator_node)
-    builder.add_node("quiz_generator", quiz_generator_node)
-    builder.add_node("rubric_generator", rubric_generator_node)
-    builder.add_node("self_review", self_review_node)
-    builder.add_node("prepare_retry", prepare_retry_node)
 
-    builder.set_entry_point("spec_generator")
-    builder.add_edge("spec_generator", "quiz_generator")
-    builder.add_edge("quiz_generator", "rubric_generator")
-    builder.add_edge("rubric_generator", "self_review")
-    builder.add_conditional_edges(
-        "self_review",
-        should_retry,
-        {"prepare_retry": "prepare_retry", END: END},
-    )
-    builder.add_edge("prepare_retry", "quiz_generator")
+def build_generation_graph() -> GenerationPipeline:
+    """The generation pipeline (the name is kept so main.py and the tests need no change)."""
+    return GenerationPipeline()
 
-    return builder.compile()
+
+# ── The previous LangGraph version, kept for reference ───────────────────────
+# from langgraph.graph import StateGraph, END
+#
+# def build_generation_graph():
+#     builder = StateGraph(GenerationState)
+#     builder.add_node("spec_generator", spec_generator_node)
+#     builder.add_node("quiz_generator", quiz_generator_node)
+#     builder.add_node("rubric_generator", rubric_generator_node)
+#     builder.add_node("self_review", self_review_node)
+#     builder.add_node("prepare_retry", prepare_retry_node)
+#     builder.set_entry_point("spec_generator")
+#     builder.add_edge("spec_generator", "quiz_generator")
+#     builder.add_edge("quiz_generator", "rubric_generator")
+#     builder.add_edge("rubric_generator", "self_review")
+#     builder.add_conditional_edges("self_review", should_retry, {"prepare_retry": "prepare_retry", END: END})
+#     builder.add_edge("prepare_retry", "quiz_generator")
+#     return builder.compile()

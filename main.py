@@ -14,7 +14,7 @@ Quick start:
 
 Stages:
   A. Skeleton — endpoints return hardcoded drafts (current)
-  B. LangGraph + Azure OpenAI generation
+  B. Generation pipeline + Azure OpenAI
   C. Approval iteration + check-typos (LLM)
   D. Tests + Orchestrator integration
 """
