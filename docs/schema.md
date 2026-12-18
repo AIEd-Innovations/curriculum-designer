@@ -42,6 +42,7 @@ One document per lab. Mirrors `LabMaterial` in `models/curriculum.py`.
 | `quiz_status` | string | no | `"pending"` | same | Locked until `spec_status` is `approved` |
 | `rubric_status` | string | no | `"pending"` | same | Locked until `quiz_status` is `approved` |
 | `feedback_history` | array\<object\> | yes | `[]` | items: [feedback entry](#embedded-feedback-entry) | Append-only |
+| `generation_history` | array\<object\> | no | `[]` | items: [generation record](#embedded-generation-record) | Append-only: which model, key source and agent file produced each generation. Absent on labs made before it existed |
 | `version` | int | yes | `1` | ≥ 1 | `+1` on every `request-changes` |
 | `generated_at` | date | yes | — | — | UTC |
 | `last_updated` | date | yes | — | — | UTC |
@@ -136,6 +137,23 @@ Inside `labs.feedback_history[]`. Mirrors `FeedbackEntry`.
 | `requested_at` | date | yes | UTC |
 | `resulting_version` | int | yes | The version produced **after** applying this feedback |
 | `step` | string | no | `spec` \| `quiz` \| `rubric` \| `all` (default `all`): what the feedback was about |
+
+## Embedded: generation record
+
+Inside `labs.generation_history[]`. Mirrors `GenerationRecord`. Hashes only; no key, prompt text or student data.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `at` | date | yes | UTC |
+| `action` | string | yes | `generate`, `generate-with-material`, `request-changes` or `step:spec` \| `step:quiz` \| `step:rubric` |
+| `model` | string | yes | Model id, or the Azure deployment name |
+| `vendor` | string | yes | `anthropic`, `openai`, `gemini`, `azure-openai` or `mock` |
+| `key_source` | string | yes | `teacher` (their own key), `server` or `mock` |
+| `agent_files_sha256` | string | yes | SHA-256 of the curriculum agent file in force: the course's edited copy, else the built-in one |
+| `agent_instructions_sha256` | string \| null | no | SHA-256 of the lab's instructor instructions at that time |
+| `material_sha256` | string \| null | no | SHA-256 of the lab's material text at that time |
+| `feedback` | string \| null | no | The instructor feedback this run addressed |
+| `version` | int \| null | no | The lab version this run produced |
 
 ---
 

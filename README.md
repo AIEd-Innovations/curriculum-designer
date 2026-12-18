@@ -112,6 +112,10 @@ The key is used for that request only. It is never stored or logged, and it is s
 
 Keys travel in headers, so serve this over HTTPS and restrict the CORS wildcard (`allow_origins=["*"]` in `main.py`) to the UI's origin before exposing it.
 
+## What produced a lab
+
+Every generation (a step, a whole lab, or request-changes) adds a record to the lab's `generation_history`: the model and vendor, whether it was the server's client or the teacher's own key (`key_source`; the key itself is never stored), SHA-256 hashes of the curriculum agent file in force (the course's edited copy or the built-in one), the lab's instructions and its material, any instructor feedback, and the resulting version. `GET /curriculum/{lab_id}` returns it to the instructor; students never see it. A database whose `labs` validator predates the field still saves the lab, without the history, and logs a warning: run `scripts/init_db.py` from the databases repo to update the validator.
+
 ## Architecture
 
 ```

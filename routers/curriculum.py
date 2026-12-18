@@ -52,6 +52,7 @@ from models.curriculum import (
 
 from agents.critique import CritiqueAgent, CritiqueReport, critique_once
 import config
+from services.provenance import record_generation
 from services import agent_config
 from services.lab_ids import lab_key
 from services.llm_models import SUPPORTED_MODELS, build_client_for_key
@@ -587,7 +588,9 @@ async def generate(
         version=1,
         generated_at=now,
         last_updated=now,
+        generation_history=list(existing.generation_history) if existing else [],
     )
+    record_generation(material, final_state["llm_client"], "generate")
     store.put(material)
     return material
 
@@ -676,7 +679,9 @@ async def generate_with_material(
         version=1,
         generated_at=now,
         last_updated=now,
+        generation_history=list(existing.generation_history) if existing else [],
     )
+    record_generation(material, final_state["llm_client"], "generate-with-material")
     store.put(material)
     return material
 
@@ -955,6 +960,7 @@ async def request_changes(
             resulting_version=new_version,
         )
     )
+    record_generation(material, final_state["llm_client"], "request-changes", feedback=body.feedback)
     store.put(material)
     return material
 
@@ -1134,7 +1140,9 @@ async def generate_spec_only(
         version=1,
         generated_at=now,
         last_updated=now,
+        generation_history=list(existing.generation_history) if existing else [],
     )
+    record_generation(material, llm, "step:spec")
     report = await _critique_step(llm, material, "spec") if _critique_wanted(req.critique) else None
     store.put(material)
     return StepResult(**material.model_dump(), critique=report)
@@ -1226,6 +1234,7 @@ async def generate_step(
             )
         )
     material.last_updated = now
+    record_generation(material, llm, f"step:{step}", feedback=feedback)
     store.put(material)
     return StepResult(**material.model_dump(), critique=report)
 

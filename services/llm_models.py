@@ -67,7 +67,9 @@ def build_client_for_key(model_id: str, api_key: str) -> ChatLLMClient:
     model = SUPPORTED_MODELS[model_id]
     # Claude 5.5 rejects a temperature, so "auto" sends it none.
     auto = None if model.vendor == "anthropic" else 0.3
-    return ChatLLMClient(
+    client = ChatLLMClient(
         _chat_model(model, api_key, auto), secret=api_key,
         rebuild=lambda temperature: _chat_model(model, api_key, temperature), auto_temperature=auto,
     )
+    client.model_id, client.vendor, client.key_source = model.id, model.vendor, "teacher"
+    return client

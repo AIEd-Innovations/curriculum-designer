@@ -19,11 +19,16 @@ only know the lab_id keep working; pass it once the API carries it.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+import logging
 from threading import Lock
+
+from pymongo.errors import WriteError
 
 from models.curriculum import LabMaterial
 from models.files import LabFile
 from services.schema import COLLECTIONS
+
+logger = logging.getLogger(__name__)
 
 
 # ── Lab materials ─────────────────────────────────────────────────────────────
@@ -119,11 +124,21 @@ class MongoStore(CurriculumStore):
         return self._from_document(self._labs.find_one(self._filter(lab_id, course_id)))
 
     def put(self, material: LabMaterial) -> None:
-        self._labs.replace_one(
-            {"course_id": material.course_id, "lab_id": material.lab_id},
-            self._to_document(material),
-            upsert=True,
-        )
+        key = {"course_id": material.course_id, "lab_id": material.lab_id}
+        document = self._to_document(material)
+        try:
+            self._labs.replace_one(key, document, upsert=True)
+        except WriteError as exc:
+            # A database whose validator predates `generation_history` refuses the field (code 121).
+            # Save the lab without it rather than lose the instructor's work, and say what to run.
+            if exc.code != 121 or "generation_history" not in document:
+                raise
+            logger.warning(
+                "The labs validator does not know generation_history yet; saved lab %s without it. "
+                "Run scripts/init_db.py from the databases repo.", material.lab_id,
+            )
+            document.pop("generation_history")
+            self._labs.replace_one(key, document, upsert=True)
 
     def list(self, course_id: str | None = None) -> list[LabMaterial]:
         query = {} if course_id is None else {"course_id": course_id}
